@@ -173,6 +173,7 @@ export const HEADERS = {
     'Training_Status',
     'Completed_Date',
     'Work_Type',
+    'Passed_At',
   ],
   [SHEETS.SESSIONS]: [
     'Session_ID',
@@ -451,6 +452,34 @@ export const normalizeWorkType = (value = '') => {
   return 'Training';
 };
 
+export const NEW_TRAINING_MS = 4 * 60 * 60 * 1000;
+
+export const clientAddedAt = (client) => {
+  const stamped = parseSheetDate(String(client?.Passed_At || '').trim());
+  if (stamped) return stamped;
+  const parts = String(client?.Client_ID || '').split('-');
+  if (parts.length < 2) return null;
+  const ms = parseInt(parts[1], 36);
+  if (!Number.isFinite(ms) || ms < 1e12 || ms > 2e13) return null;
+  return new Date(ms);
+};
+
+export const compareClientsNewestFirst = (left, right) => {
+  const a = clientAddedAt(left)?.getTime() || 0;
+  const b = clientAddedAt(right)?.getTime() || 0;
+  return b - a;
+};
+
+export const isNewTrainingClient = (client, { now = new Date(), dismissedIds } = {}) => {
+  if (!client) return false;
+  const id = String(client.Client_ID || '');
+  if (id && dismissedIds?.has?.(id)) return false;
+  const added = clientAddedAt(client);
+  if (!added) return false;
+  const age = now.getTime() - added.getTime();
+  return age >= 0 && age < NEW_TRAINING_MS;
+};
+
 export const isTrainingNotStarted = (client) => normalizeTrainingStatus(client?.Training_Status) === 'Not started';
 export const isTrainingOngoing = (client) => normalizeTrainingStatus(client?.Training_Status) === 'Ongoing';
 export const isTrainingCompleted = (client) => normalizeTrainingStatus(client?.Training_Status) === 'Completed';
@@ -521,6 +550,7 @@ export const STORAGE_KEYS = {
   NOTIFICATIONS: 'crm_notifications',
   NOTIFICATION_FIRED: 'crm_notification_fired',
   NOTIFICATION_SEEN_HANDOFFS: 'crm_notification_seen_handoffs',
+  TRAINING_NEW_SEEN: 'crm_training_new_seen',
 };
 
 export const createId = (prefix) =>

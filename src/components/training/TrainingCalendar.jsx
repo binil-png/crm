@@ -2,13 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
+import useNow from '../../hooks/useNow';
+import useTrainingNewSeen from '../../hooks/useTrainingNewSeen';
 import {
   TRAINING_STATUSES,
   WORK_TYPES,
   clientWorkType,
+  compareClientsNewestFirst,
   formatDdMmYyyy,
   formatDdMmYyyyHm,
   isCancelledSession,
+  isNewTrainingClient,
   listTrainingTeam,
   normalizeCalendarId,
   normalizeTrainingStatus,
@@ -189,6 +193,8 @@ export default function TrainingCalendar() {
   const [error, setError] = useState('');
   const [activeSession, setActiveSession] = useState(null);
   const busyRef = useRef(false);
+  const now = useNow(60000);
+  const { dismissedIds, markSeen } = useTrainingNewSeen(user?.email);
 
   const previewRef = useRef(null);
   const previewPos = useRef({ x: 0, y: 0 });
@@ -300,11 +306,18 @@ export default function TrainingCalendar() {
     return date;
   }, []);
 
-  const queue = clients.filter((client) => {
-    if (normalizeTrainingStatus(client.Training_Status) === 'Completed') return false;
-    if (typeFilter !== 'All' && clientWorkType(client) !== typeFilter) return false;
-    return true;
-  });
+  const queue = useMemo(
+    () =>
+      clients
+        .filter((client) => {
+          if (normalizeTrainingStatus(client.Training_Status) === 'Completed') return false;
+          if (typeFilter !== 'All' && clientWorkType(client) !== typeFilter) return false;
+          return true;
+        })
+        .slice()
+        .sort(compareClientsNewestFirst),
+    [clients, typeFilter]
+  );
   const selected = clients.find((client) => client.Client_ID === selectedId) || null;
 
   const viewTrainer = team.find((member) => sameEmail(member.email, viewEmail));
@@ -368,6 +381,7 @@ export default function TrainingCalendar() {
         setError('Select a client first, or drag one onto a time slot.');
         return;
       }
+      markSeen(client.Client_ID);
 
       const trainer = user?.email || '';
       if (!trainer) {
@@ -641,6 +655,7 @@ export default function TrainingCalendar() {
                 <ClientChip
                   client={client}
                   selected={selectedId === client.Client_ID}
+                  isNew={isNewTrainingClient(client, { now, dismissedIds })}
                   trainerLabel={
                     client.Assigned_Trainer
                       ? team.find((member) => sameEmail(member.email, client.Assigned_Trainer))?.name || client.Assigned_Trainer
@@ -648,7 +663,10 @@ export default function TrainingCalendar() {
                   }
                   sessionCount={sessions.filter((session) => session.Client_ID === client.Client_ID).length}
                   emailEditor={privileges.canSetLeadEmail ? <LeadEmailField client={client} compact /> : null}
-                  onSelect={() => setSelectedId((id) => (id === client.Client_ID ? '' : client.Client_ID))}
+                  onSelect={() => {
+                    markSeen(client.Client_ID);
+                    setSelectedId((id) => (id === client.Client_ID ? '' : client.Client_ID));
+                  }}
                   onPointerDown={(event) =>
                     startPointerDrag(event, {
                       kind: 'client',
@@ -783,7 +801,7 @@ function TrainerCalendarIdField({ trainer, busy, onSave }) {
   );
 }
 
-function ClientChip({ client, selected, sessionCount, trainerLabel, emailEditor, onSelect, onPointerDown }) {
+function ClientChip({ client, selected, isNew = false, sessionCount, trainerLabel, emailEditor, onSelect, onPointerDown }) {
   return (
     <div
       role="button"
@@ -804,6 +822,11 @@ function ClientChip({ client, selected, sessionCount, trainerLabel, emailEditor,
       <span className="min-w-0 flex-1">
         <span className="flex items-start gap-1">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{client.Client_Name}</span>
+          {isNew ? (
+            <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+              New
+            </span>
+          ) : null}
           {emailEditor}
         </span>
         <span className="block truncate text-xs text-slate-500">{client.Contact_Email || 'No email'}</span>

@@ -1,5 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+
+const TRANSITION_MS = 300;
 
 export default function Drawer({
   title,
@@ -11,14 +13,30 @@ export default function Drawer({
   edgeLabel = 'Open',
   edgeBadge = 0,
 }) {
+  const [mounted, setMounted] = useState(open);
+  const [entered, setEntered] = useState(open);
+
   useEffect(() => {
-    if (!open) return undefined;
+    if (open) {
+      setMounted(true);
+      const frame = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setEntered(true));
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    setEntered(false);
+    const timeout = window.setTimeout(() => setMounted(false), TRANSITION_MS);
+    return () => window.clearTimeout(timeout);
+  }, [open]);
+
+  useEffect(() => {
+    if (!mounted) return undefined;
     const onKey = (event) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [mounted, onClose]);
 
   const toggle = () => {
     if (open) onClose();
@@ -27,7 +45,7 @@ export default function Drawer({
 
   return (
     <>
-      {open ? null : (
+      {!mounted ? (
         <button
           type="button"
           onClick={toggle}
@@ -44,20 +62,22 @@ export default function Drawer({
             </span>
           ) : null}
         </button>
-      )}
+      ) : null}
 
-      {open ? (
+      {mounted ? (
         <div className="fixed inset-0 z-40 overflow-hidden">
           <button
             type="button"
             aria-label="Close drawer"
-            className="absolute inset-0 bg-slate-900/40"
+            className={`absolute inset-0 bg-slate-900/40 transition-opacity duration-300 ease-out ${
+              entered ? 'opacity-100' : 'opacity-0'
+            }`}
             onClick={onClose}
           />
           <aside
-            className={`absolute inset-y-0 right-0 flex w-full flex-col bg-slate-50 shadow-2xl ${
+            className={`absolute inset-y-0 right-0 flex w-full flex-col bg-slate-50 shadow-2xl transition-transform duration-300 ease-out ${
               wide ? 'max-w-[900px]' : 'max-w-md'
-            }`}
+            } ${entered ? 'translate-x-0' : 'translate-x-full'}`}
           >
             <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
               <h2 className="text-sm font-semibold">{title}</h2>

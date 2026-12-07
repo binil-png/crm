@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
+import useNow from '../../hooks/useNow';
+import useTrainingNewSeen from '../../hooks/useTrainingNewSeen';
 import {
   TRAINING_STATUSES,
   WORK_TYPES,
   clientWorkType,
+  compareClientsNewestFirst,
   findLeadForClient,
+  isNewTrainingClient,
   isTrainingCompleted,
   isTrainingNotStarted,
   isTrainingOngoing,
@@ -40,6 +44,8 @@ export default function ClientList() {
   const [busyId, setBusyId] = useState('');
   const [assignEmail, setAssignEmail] = useState({});
   const [error, setError] = useState('');
+  const now = useNow(60000);
+  const { dismissedIds, markSeen } = useTrainingNewSeen(user?.email);
 
   const scoped = useMemo(() => {
     if (trainerFilter === ALL_TRAINERS) return clients;
@@ -62,12 +68,19 @@ export default function ClientList() {
     return { byStatus, byType };
   }, [scoped]);
 
-  const visible = scoped.filter((client) => {
-    const status = normalizeTrainingStatus(client.Training_Status);
-    if (statusFilter !== 'All' && status !== statusFilter) return false;
-    if (typeFilter !== 'All' && clientWorkType(client) !== typeFilter) return false;
-    return true;
-  });
+  const visible = useMemo(
+    () =>
+      scoped
+        .filter((client) => {
+          const status = normalizeTrainingStatus(client.Training_Status);
+          if (statusFilter !== 'All' && status !== statusFilter) return false;
+          if (typeFilter !== 'All' && clientWorkType(client) !== typeFilter) return false;
+          return true;
+        })
+        .slice()
+        .sort(compareClientsNewestFirst),
+    [scoped, statusFilter, typeFilter]
+  );
 
   const run = async (clientId, action) => {
     setBusyId(clientId);
@@ -86,6 +99,7 @@ export default function ClientList() {
       setError('Select a trainer before assigning.');
       return;
     }
+    markSeen(client.Client_ID);
     await run(client.Client_ID, async () => {
       if (isTrainingNotStarted(client)) {
         await pickClient(client.Client_ID, trainerEmail);
@@ -173,12 +187,24 @@ export default function ClientList() {
           const assignLabel = sameEmail(selectedTrainer, user?.email)
             ? 'Assign to me'
             : `Assign to ${selectedMember?.name || selectedTrainer || 'trainer'}`;
+          const showNew = isNewTrainingClient(client, { now, dismissedIds });
 
           return (
-            <article key={client.Client_ID} className="rounded-lg border border-slate-200 bg-white p-4">
+            <article
+              key={client.Client_ID}
+              className="rounded-lg border border-slate-200 bg-white p-4"
+              onClick={() => markSeen(client.Client_ID)}
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-medium">{client.Client_Name}</h3>
+                  <h3 className="flex flex-wrap items-center gap-2 font-medium">
+                    {client.Client_Name}
+                    {showNew ? (
+                      <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                        New
+                      </span>
+                    ) : null}
+                  </h3>
                   <p className="flex items-center gap-1 text-sm text-slate-500">
                     <span className="truncate">{client.Contact_Email || 'No email on file'}</span>
                     {privileges.canSetLeadEmail && canEditClient ? <LeadEmailField client={client} compact /> : null}

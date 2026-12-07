@@ -189,6 +189,7 @@ export const useCrmStore = create((set, get) => ({
       Training_Status: 'Not started',
       Work_Type: 'Training',
       Completed_Date: '',
+      Passed_At: formatDdMmYyyyHm(new Date()),
     };
     await sheets.addClient(client);
     const comments = appendStageComment(lead.Comments, 'Passed to training team');
