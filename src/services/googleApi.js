@@ -312,6 +312,42 @@ export const ensureAccessToken = async ({ force = false } = {}) => {
   }
 };
 
+const tokenHasScope = async (token, scope) => {
+  if (!token) return false;
+  try {
+    const response = await fetch(`https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(token)}`);
+    if (!response.ok) return false;
+    const data = await response.json();
+    return String(data.scope || '')
+      .split(/\s+/)
+      .some((item) => item === scope || item.endsWith(scope));
+  } catch {
+    return false;
+  }
+};
+
+export const ensureOauthScope = async (scope) => {
+  if (isDemoMode()) return realAccessToken() || 'demo-token';
+  const needed = String(scope || '').trim();
+  let token = realAccessToken();
+  if (token && !isAccessTokenExpired() && (await tokenHasScope(token, needed))) return token;
+  const response = await requestGoogleAccessToken('consent');
+  persistAccessToken(response.access_token, response.expires_in);
+  return response.access_token;
+};
+
+export const ensureGmailSendToken = async () => {
+  if (isDemoMode()) return realAccessToken() || 'demo-token';
+  const needed = 'https://www.googleapis.com/auth/gmail.send';
+  const token = await ensureOauthScope(needed);
+  if (token !== 'demo-token' && !(await tokenHasScope(token, needed))) {
+    throw new Error(
+      'Gmail send was not granted. Sign in again, tick “Send email on your behalf”, and if Google shows a warning, use an account listed as a test user on the OAuth consent screen.'
+    );
+  }
+  return token;
+};
+
 export const hasGoogleSheetAccess = () => Boolean(realAccessToken()) || isAppSheetsEnabled();
 
 const readConfigSheetResponse = async (response) => {

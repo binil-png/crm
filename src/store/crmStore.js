@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import * as sheets from '../services/sheetsService';
-import { createCalendarEvent, patchCalendarEvent } from '../services/calendarService';
+import { createCalendarEvent, createGoogleMeetLink, eventMeetLink, patchCalendarEvent } from '../services/calendarService';
+import { sendTrainingSessionEmail } from '../services/mailService';
 import { getSpreadsheetStamp } from '../services/driveService';
 import { cancelTimedPush, currentUserEmail, scheduleTimedPush } from '../services/pushNotifications';
 import { notifyCallScheduled, notifyPassedToTraining } from '../services/notifications';
@@ -258,6 +259,7 @@ export const useCrmStore = create((set, get) => ({
       .trim()
       .toLowerCase();
     const hasLeadEmail = leadEmail.includes('@');
+    let emailError = '';
     for (const item of sessions) {
       const sessionType = item.sessionType || workType || client.Work_Type || 'Training';
       const attendees = [hasLeadEmail ? leadEmail : '', trainerEmail, currentUserEmail()].filter(Boolean).join(',');
@@ -278,8 +280,12 @@ export const useCrmStore = create((set, get) => ({
           calendarId: trainerCalendarId,
         });
       } catch (error) {
+        const detail = String(error.message || '').trim();
+        const needsShare = /not found|cannot open this google calendar|cannot edit this google calendar/i.test(detail);
         throw new Error(
-          `Could not add this session to ${trainerEmail}'s calendar (${trainerCalendarId}). ${error.message || ''}`
+          needsShare
+            ? `Could not add this session to ${trainerEmail}'s calendar (${trainerCalendarId}). Share that calendar with crm-271@pappyjoe-crm.iam.gserviceaccount.com as Make changes to events, then try again. ${detail}`
+            : `Could not add this session to ${trainerEmail}'s calendar (${trainerCalendarId}). ${detail}`
         );
       }
       const session = {
@@ -293,10 +299,34 @@ export const useCrmStore = create((set, get) => ({
         Trainer_Email: trainerEmail,
         Status: 'Scheduled',
         Session_Type: sessionType,
-        Meet_Link: event.hangoutLink || event.conferenceData?.entryPoints?.[0]?.uri || '',
+        Meet_Link: eventMeetLink(event),
       };
+      if (!session.Meet_Link) {
+        session.Meet_Link = await createGoogleMeetLink({
+          title: item.title,
+          start: item.start,
+          end: item.end,
+        });
+      }
       await sheets.addSession(session);
       created.push(session);
+      if (hasLeadEmail) {
+        try {
+          await sendTrainingSessionEmail({
+            to: leadEmail,
+            cc: trainerEmail && String(trainerEmail).toLowerCase() !== leadEmail ? trainerEmail : '',
+            clientName: client.Client_Name,
+            title: item.title,
+            sessionType,
+            start: item.start,
+            end: item.end,
+            trainerEmail,
+            meetLink: session.Meet_Link,
+          });
+        } catch (error) {
+          emailError = error.message || 'Gmail could not send the invite.';
+        }
+      }
       scheduleTimedPush({
         id: `session-${session.Session_ID}`,
         startAt: item.start,
@@ -317,6 +347,11 @@ export const useCrmStore = create((set, get) => ({
       sessions: [...created, ...get().sessions],
       clients: get().clients.map((item) => (item.Client_ID === client.Client_ID ? nextClient : item)),
     });
+    if (emailError) {
+      throw new Error(
+        `The session was added to the calendar, but the invite email could not be sent to ${leadEmail}. ${emailError} Allow Gmail send if Google asks, then try again.`
+      );
+    }
     return created;
   },
 
