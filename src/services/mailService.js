@@ -1,5 +1,5 @@
 import { ensureGmailSendToken, googleFetch, isDemoMode } from './googleApi';
-import { formatDdMmYyyyHm } from '../utils/constants';
+import { parseSheetDate } from '../utils/constants';
 import * as mock from './mockBackend';
 
 const toBase64Url = (value) => {
@@ -57,6 +57,34 @@ export const sendMail = async ({ to, cc, subject, body }) => {
   }
 };
 
+const pad2 = (n) => String(n).padStart(2, '0');
+
+const asDate = (value) => {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  return parseSheetDate(value) || (value ? new Date(value) : null);
+};
+
+const formatEmailDate = (value) => {
+  const date = asDate(value);
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return `${pad2(date.getDate())}-${pad2(date.getMonth() + 1)}-${date.getFullYear()}`;
+};
+
+const formatEmailTime24 = (value) => {
+  const date = asDate(value);
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+};
+
+const formatEmailWhen24 = (start, end) => {
+  const datePart = formatEmailDate(start);
+  const from = formatEmailTime24(start);
+  const to = formatEmailTime24(end);
+  if (!datePart && !from) return '';
+  if (from && to) return `${datePart} ${from} – ${to}`;
+  return `${datePart}${from ? ` ${from}` : ''}`.trim();
+};
+
 export const sendTrainingSessionEmail = async ({
   to,
   cc,
@@ -70,14 +98,12 @@ export const sendTrainingSessionEmail = async ({
 }) => {
   const address = String(to || '').trim();
   if (!address || !address.includes('@')) return null;
-  const when = formatDdMmYyyyHm(start);
-  const until = end ? formatDdMmYyyyHm(end) : '';
   const lines = [
     `A ${sessionType || 'training'} session has been scheduled.`,
     '',
     `Client: ${clientName || '—'}`,
     `Session: ${title || sessionType || 'Training'}`,
-    `When: ${when}${until ? ` – ${until}` : ''}`,
+    `When: ${formatEmailWhen24(start, end)}`,
   ];
   if (trainerEmail) lines.push(`Trainer: ${trainerEmail}`);
   lines.push('', `Meeting link: ${meetLink || 'Not created for this session'}`);
