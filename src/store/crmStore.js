@@ -16,6 +16,7 @@ import {
   nowIso,
   findClientForLead,
   findLeadForClient,
+  isCompletedStatus,
   removeStageComment,
   todayInput,
   trainingLeadId,
@@ -171,7 +172,7 @@ export const useCrmStore = create((set, get) => ({
     const updated = await sheets.updateLead(lead, { Status: outcome, Comments: comments });
     set({ leads: replaceLead(get().leads, updated) });
     let client = null;
-    if (passToTraining && outcome === 'Demo Done-Closed') {
+    if (passToTraining && isCompletedStatus(outcome)) {
       client = await get().passToTraining(updated);
     }
     return { lead: updated, client };

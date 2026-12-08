@@ -203,16 +203,34 @@ export const HEADERS = {
   [SHEETS.USERS]: USER_HEADERS,
 };
 
-export const PIPELINE_STATUSES = [
+export const TO_QUALIFY_STATUSES = [
+  'Enquiry (Not called)',
+  'Interested',
+  'Not Interested',
+  'Not Doctor',
+  'Job Enquiry',
+  'Invalid Number',
+  'Duplicate',
+];
+
+export const QUALIFIED_STATUSES = [
+  'Fixed Demo',
+  'Follow Up',
+  'Follow Up For Demo',
+  'Demo Done-(Not Interested)',
+  'Demo Done-(Interested)',
+  'Demo Done-(Purchased other software)',
+  'Demo Done-(Closed)',
+  'Project',
+];
+
+export const OTHER_STATUSES = [
   'New',
   'Enquiry',
-  'Job Enquiry',
   'No Response',
-  'Follow up for Demo',
   'Demo Scheduled',
   'Demo Done',
   'Demo Done-Postpone',
-  'Interested',
   'Paid for Trial',
   'In Follow up',
   'Follow up - 1 Month',
@@ -221,71 +239,73 @@ export const PIPELINE_STATUSES = [
   'Follow up - 1 Year',
   'Existing user',
   'Existing Follow up',
-  'Demo Done-Closed',
-  'Not Interested',
-  'Demo Done-Not Interested',
-  'Bought another software',
-  'Invalid Number',
-  'Not a Doctor',
-  'Duplicate',
+];
+
+export const PIPELINE_STATUSES = [...TO_QUALIFY_STATUSES, ...QUALIFIED_STATUSES, ...OTHER_STATUSES];
+
+export const STATUS_OPT_GROUPS = [
+  { label: 'To Qualify', statuses: TO_QUALIFY_STATUSES },
+  { label: 'Qualified', statuses: QUALIFIED_STATUSES },
+  { label: 'Other', statuses: OTHER_STATUSES },
 ];
 
 export const STATUS_GROUPS = {
   All: PIPELINE_STATUSES,
-  Open: ['New', 'Enquiry', 'Job Enquiry', 'No Response', 'Interested'],
-  Demo: ['Follow up for Demo', 'Demo Scheduled', 'Demo Done', 'Demo Done-Postpone', 'Paid for Trial'],
-  'Follow up': [
-    'In Follow up',
-    'Follow up - 1 Month',
-    'Follow up - 2 Month',
-    'Follow up - 6 Months',
-    'Follow up - 1 Year',
-    'Existing user',
-    'Existing Follow up',
-  ],
-  Won: ['Demo Done-Closed'],
-  Lost: [
-    'Not Interested',
-    'Demo Done-Not Interested',
-    'Bought another software',
-    'Invalid Number',
-    'Not a Doctor',
-    'Duplicate',
-  ],
+  'To Qualify': TO_QUALIFY_STATUSES,
+  Qualified: QUALIFIED_STATUSES,
+  Other: OTHER_STATUSES,
 };
 
+export const COMPLETED_STATUS = 'Demo Done-(Closed)';
+
+export const CLOSED_STATUSES = [
+  'Not Interested',
+  'Not Doctor',
+  'Invalid Number',
+  'Duplicate',
+  'Demo Done-(Not Interested)',
+  'Demo Done-(Purchased other software)',
+  'Demo Done-(Closed)',
+];
+
 export const STATUS_NEXT = {
-  New: ['Follow up for Demo', 'Enquiry', 'Demo Scheduled', 'No Response', 'Invalid Number'],
-  Enquiry: ['Follow up for Demo', 'Demo Scheduled', 'Interested', 'Not Interested', 'No Response'],
-  'Job Enquiry': ['Not a Doctor', 'Enquiry', 'Not Interested'],
-  'Follow up for Demo': ['Demo Scheduled', 'No Response', 'Not Interested'],
-  'Demo Scheduled': ['Demo Done', 'No Response', 'Demo Done-Postpone'],
+  New: ['Enquiry (Not called)', 'Follow Up For Demo', 'Fixed Demo', 'No Response', 'Invalid Number'],
+  'Enquiry (Not called)': ['Follow Up For Demo', 'Fixed Demo', 'Interested', 'Not Interested', 'No Response'],
+  Enquiry: ['Enquiry (Not called)', 'Follow Up For Demo', 'Fixed Demo', 'Interested', 'Not Interested', 'No Response'],
+  'Job Enquiry': ['Not Doctor', 'Enquiry (Not called)', 'Not Interested'],
+  'Follow Up For Demo': ['Fixed Demo', 'No Response', 'Not Interested'],
+  'Fixed Demo': ['Demo Done-(Interested)', 'Demo Done', 'No Response', 'Demo Done-Postpone'],
+  'Demo Scheduled': ['Fixed Demo', 'Demo Done-(Interested)', 'Demo Done', 'No Response', 'Demo Done-Postpone'],
   'Demo Done': [
+    'Demo Done-(Interested)',
     'Interested',
-    'Demo Done-Closed',
-    'Demo Done-Not Interested',
+    'Demo Done-(Closed)',
+    'Demo Done-(Not Interested)',
     'Paid for Trial',
     'Demo Done-Postpone',
-    'Bought another software',
+    'Demo Done-(Purchased other software)',
   ],
-  'Demo Done-Postpone': ['Demo Scheduled', 'Demo Done', 'Not Interested'],
-  Interested: ['Demo Done-Closed', 'In Follow up', 'Paid for Trial', 'Not Interested'],
-  'Paid for Trial': ['Demo Done-Closed', 'In Follow up', 'Not Interested'],
-  'In Follow up': ['Demo Done-Closed', 'Follow up - 1 Month', 'Not Interested'],
-  'Follow up - 1 Month': ['Follow up - 2 Month', 'Demo Done-Closed', 'Not Interested'],
-  'Follow up - 2 Month': ['Follow up - 6 Months', 'Demo Done-Closed', 'Not Interested'],
-  'Follow up - 6 Months': ['Follow up - 1 Year', 'Demo Done-Closed', 'Not Interested'],
-  'Follow up - 1 Year': ['Demo Done-Closed', 'Not Interested', 'No Response'],
-  'No Response': ['Follow up for Demo', 'Demo Scheduled', 'Invalid Number', 'Not Interested'],
-  'Existing user': ['Existing Follow up', 'Demo Done-Closed', 'Not Interested'],
-  'Existing Follow up': ['Demo Done-Closed', 'Follow up - 1 Month', 'Not Interested'],
+  'Demo Done-(Interested)': ['Demo Done-(Closed)', 'Follow Up', 'Project', 'Paid for Trial', 'Not Interested'],
+  'Demo Done-Postpone': ['Fixed Demo', 'Demo Done-(Interested)', 'Demo Done', 'Not Interested'],
+  Interested: ['Demo Done-(Closed)', 'Follow Up', 'In Follow up', 'Paid for Trial', 'Not Interested', 'Project'],
+  'Paid for Trial': ['Demo Done-(Closed)', 'Follow Up', 'In Follow up', 'Not Interested'],
+  'Follow Up': ['Demo Done-(Closed)', 'Follow up - 1 Month', 'Not Interested', 'Project'],
+  'In Follow up': ['Demo Done-(Closed)', 'Follow up - 1 Month', 'Not Interested'],
+  'Follow up - 1 Month': ['Follow up - 2 Month', 'Demo Done-(Closed)', 'Not Interested'],
+  'Follow up - 2 Month': ['Follow up - 6 Months', 'Demo Done-(Closed)', 'Not Interested'],
+  'Follow up - 6 Months': ['Follow up - 1 Year', 'Demo Done-(Closed)', 'Not Interested'],
+  'Follow up - 1 Year': ['Demo Done-(Closed)', 'Not Interested', 'No Response'],
+  'No Response': ['Follow Up For Demo', 'Fixed Demo', 'Invalid Number', 'Not Interested'],
+  'Existing user': ['Existing Follow up', 'Demo Done-(Closed)', 'Not Interested'],
+  'Existing Follow up': ['Demo Done-(Closed)', 'Follow up - 1 Month', 'Not Interested'],
+  Project: ['Demo Done-(Closed)', 'Follow Up', 'Not Interested'],
 };
 
 export const CLOSE_OUTCOMES = [
-  'Demo Done-Closed',
+  'Demo Done-(Closed)',
   'Not Interested',
-  'Demo Done-Not Interested',
-  'Bought another software',
+  'Demo Done-(Not Interested)',
+  'Demo Done-(Purchased other software)',
 ];
 
 export const LEAD_SOURCES = [
@@ -753,10 +773,21 @@ export const normalizeStatus = (status = '') => {
   const value = String(status).trim();
   const map = {
     'Follow up- 1 Month': 'Follow up - 1 Month',
-    'Demo Done - Closed': 'Demo Done-Closed',
-    'Demo Done - Not Interested': 'Demo Done-Not Interested',
+    'Demo Done - Closed': 'Demo Done-(Closed)',
+    'Demo Done-Closed': 'Demo Done-(Closed)',
+    'Demo Done - Not Interested': 'Demo Done-(Not Interested)',
+    'Demo Done-Not Interested': 'Demo Done-(Not Interested)',
+    'Bought another software': 'Demo Done-(Purchased other software)',
     'Existing User': 'Existing user',
+    Enquery: 'Enquiry',
+    'Enquery (Not called)': 'Enquiry (Not called)',
+    'Job Enquery': 'Job Enquiry',
+    Intrested: 'Interested',
     'Not Intrested': 'Not Interested',
+    'Not a Doctor': 'Not Doctor',
+    'Not doctor': 'Not Doctor',
+    'Follow up for Demo': 'Follow Up For Demo',
+    'Follow up For Demo': 'Follow Up For Demo',
     'In follow up': 'In Follow up',
     'follow up': 'In Follow up',
   };
@@ -768,14 +799,19 @@ export const pipelineColor = (status) => {
   const map = {
     New: 'bg-slate-100 text-slate-700',
     Enquiry: 'bg-violet-100 text-violet-800',
+    'Enquiry (Not called)': 'bg-violet-100 text-violet-800',
     'Job Enquiry': 'bg-violet-100 text-violet-800',
     'No Response': 'bg-zinc-100 text-zinc-700',
+    'Follow Up For Demo': 'bg-sky-100 text-sky-800',
     'Follow up for Demo': 'bg-sky-100 text-sky-800',
+    'Fixed Demo': 'bg-indigo-100 text-indigo-800',
     'Demo Scheduled': 'bg-indigo-100 text-indigo-800',
     'Demo Done': 'bg-blue-100 text-blue-800',
+    'Demo Done-(Interested)': 'bg-cyan-100 text-cyan-800',
     'Demo Done-Postpone': 'bg-amber-100 text-amber-800',
     Interested: 'bg-cyan-100 text-cyan-800',
     'Paid for Trial': 'bg-teal-100 text-teal-800',
+    'Follow Up': 'bg-amber-100 text-amber-800',
     'In Follow up': 'bg-amber-100 text-amber-800',
     'Follow up - 1 Month': 'bg-amber-100 text-amber-800',
     'Follow up - 2 Month': 'bg-amber-100 text-amber-800',
@@ -783,11 +819,16 @@ export const pipelineColor = (status) => {
     'Follow up - 1 Year': 'bg-orange-100 text-orange-800',
     'Existing user': 'bg-slate-100 text-slate-700',
     'Existing Follow up': 'bg-slate-100 text-slate-700',
+    Project: 'bg-emerald-100 text-emerald-800',
+    'Demo Done-(Closed)': 'bg-emerald-100 text-emerald-800',
     'Demo Done-Closed': 'bg-emerald-100 text-emerald-800',
     'Not Interested': 'bg-rose-100 text-rose-800',
+    'Demo Done-(Not Interested)': 'bg-rose-100 text-rose-800',
     'Demo Done-Not Interested': 'bg-rose-100 text-rose-800',
+    'Demo Done-(Purchased other software)': 'bg-rose-100 text-rose-800',
     'Bought another software': 'bg-rose-100 text-rose-800',
     'Invalid Number': 'bg-zinc-200 text-zinc-700',
+    'Not Doctor': 'bg-zinc-200 text-zinc-700',
     'Not a Doctor': 'bg-zinc-200 text-zinc-700',
     Duplicate: 'bg-zinc-200 text-zinc-700',
   };
@@ -847,12 +888,21 @@ export const nextSalesActions = (status) => STATUS_NEXT[normalizeStatus(status)]
 
 export const isDemoStatus = (status) => {
   const value = normalizeStatus(status);
-  return value === 'Follow up for Demo' || value === 'New' || value === 'Enquiry' || value === 'Demo Done-Postpone';
+  return (
+    value === 'Follow Up For Demo' ||
+    value === 'Fixed Demo' ||
+    value === 'New' ||
+    value === 'Enquiry' ||
+    value === 'Enquiry (Not called)' ||
+    value === 'Demo Done-Postpone'
+  );
 };
 
-export const isClosedStatus = (status) => STATUS_GROUPS.Won.concat(STATUS_GROUPS.Lost).includes(normalizeStatus(status));
+export const isClosedStatus = (status) => CLOSED_STATUSES.includes(normalizeStatus(status));
 
-export const isCompletedLead = (lead) => normalizeStatus(lead?.Status) === 'Demo Done-Closed';
+export const isCompletedStatus = (status) => normalizeStatus(status) === COMPLETED_STATUS;
+
+export const isCompletedLead = (lead) => isCompletedStatus(lead?.Status);
 
 export const COMPLETED_LEAD_DRAG = 'application/x-crm-completed-lead';
 export const COMPLETED_LEAD_DRAG_TEXT = 'text/x-completed-lead';

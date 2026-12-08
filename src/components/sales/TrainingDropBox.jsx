@@ -54,7 +54,7 @@ export default function TrainingDropBox({ leads, onBusyChange }) {
       return;
     }
     if (!isCompletedLead(lead)) {
-      setError('Only completed (Demo Done-Closed) leads can be passed to training.');
+      setError('Only completed (Demo Done-(Closed)) leads can be passed to training.');
       return;
     }
     setBusy(true);

@@ -533,7 +533,6 @@ export const ensureWorkbook = async () => {
 const listLeadSheetNames = async (existingTitles) => {
   const titles = existingTitles || new Set(sheetTitles(await getSpreadsheet({ spreadsheetId: salesId() })));
   const named = namedLeadSheets(await loadUsersSnapshot(), titles);
-  if (named.length) return named;
   const candidates = [...titles].filter((title) => !SYSTEM_TITLES.has(title) || title === SHEETS.NO_RESPONSE);
   const ranges = [titles.has(SHEETS.SETTINGS) ? a1(SHEETS.SETTINGS, 'A:A') : null, ...candidates.map((title) => a1(title, '1:1'))].filter(
     Boolean
@@ -542,7 +541,7 @@ const listLeadSheetNames = async (existingTitles) => {
   let offset = 0;
   const settingsRows = titles.has(SHEETS.SETTINGS) ? rows[offset++] || [] : [];
   const headerByTitle = new Map(candidates.map((title, index) => [title, rows[offset + index]?.[0] || []]));
-  return classifyLeadSheets(titles, settingsRows, headerByTitle);
+  return uniqueSheetNames(named, classifyLeadSheets(titles, settingsRows, headerByTitle));
 };
 
 const leadObjectsFromSheet = async (sheetName) => {
@@ -565,9 +564,9 @@ export const loadCrmSnapshot = async () => {
     const allLeads = await mock.mockGetLeads();
     const allSheets = await mock.mockGetLeadSheets();
     const namedSheets = namedLeadSheets(users, new Set(allSheets));
-    const leadSheets = namedSheets.length ? namedSheets : allSheets;
+    const leadSheets = uniqueSheetNames(namedSheets, allSheets);
     return {
-      leads: namedSheets.length ? allLeads.filter((lead) => namedSheets.includes(lead._sheet)) : allLeads,
+      leads: allLeads,
       leadSheets,
       clients: await mock.mockGetObjects(SHEETS.CLIENTS),
       sessions: await mock.mockGetObjects(SHEETS.SESSIONS),
@@ -585,9 +584,7 @@ export const loadCrmSnapshot = async () => {
   const titles = sheetTitles(salesBook);
   const titleSet = new Set(titles);
   const namedSheets = namedLeadSheets(users, titleSet);
-  const leadCandidates = namedSheets.length
-    ? namedSheets
-    : titles.filter((title) => !SYSTEM_TITLES.has(title) || title === SHEETS.NO_RESPONSE);
+  const leadCandidates = titles.filter((title) => !SYSTEM_TITLES.has(title) || title === SHEETS.NO_RESPONSE);
   const salesExtras = [SHEETS.INTERACTIONS].filter((title) => titleSet.has(title));
   const useSettings = titleSet.has(SHEETS.SETTINGS);
   const salesRanges = [
@@ -603,9 +600,10 @@ export const loadCrmSnapshot = async () => {
   const leadValueGroups = leadCandidates.map(() => salesRows[offset++] || []);
   const extraValues = Object.fromEntries(salesExtras.map((title) => [title, salesRows[offset++] || []]));
   const headerByTitle = new Map(leadCandidates.map((title, index) => [title, leadValueGroups[index]?.[0] || []]));
-  const leadSheets = namedSheets.length
-    ? namedSheets
-    : classifyLeadSheets(titleSet, settingsRows, headerByTitle);
+  const leadSheets = uniqueSheetNames(
+    namedSheets,
+    classifyLeadSheets(titleSet, settingsRows, headerByTitle)
+  );
   const leads = leadSheets.flatMap((name) => {
     const index = leadCandidates.indexOf(name);
     const values = index >= 0 ? leadValueGroups[index] || [] : [];

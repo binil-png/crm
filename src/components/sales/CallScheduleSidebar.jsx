@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   PIPELINE_STATUSES,
+  STATUS_OPT_GROUPS,
   formatScheduleRelative,
   getCallScheduleState,
   getLeadScheduleAt,
@@ -119,8 +120,15 @@ export default function CallScheduleSidebar({
                       value={lead.Status || 'New'}
                       onChange={(event) => onChangeStatus?.(lead, event.target.value)}
                     >
-                      {PIPELINE_STATUSES.map((item) => (
-                        <option key={item}>{item}</option>
+                      {PIPELINE_STATUSES.includes(lead.Status || 'New') ? null : (
+                        <option value={lead.Status}>{lead.Status}</option>
+                      )}
+                      {STATUS_OPT_GROUPS.map((group) => (
+                        <optgroup key={group.label} label={group.label}>
+                          {group.statuses.map((item) => (
+                            <option key={item}>{item}</option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                     <button

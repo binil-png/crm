@@ -11,6 +11,7 @@ import {
   PIPELINE_STATUSES,
   REGIONS,
   SPECIALIZATIONS,
+  STATUS_OPT_GROUPS,
   appendStageComment,
   findClientForLead,
   formatDdMmYyyyHm,
@@ -19,6 +20,7 @@ import {
   getCallScheduleState,
   getLeadScheduleAt,
   isClosedStatus,
+  isCompletedStatus,
   isDemoStatus,
   leadKey,
   nextSalesActions,
@@ -277,7 +279,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
       <div className="grid gap-3 md:grid-cols-2">
         {[
           ['Customer Name', 'Customer Name'],
-          ['Executive', 'Executive'],
+          ['Executive', 'Attended Executive'],
           ['Email ID', 'Email ID'],
           ['Contact Number', 'Contact Number'],
           ['Country', 'Country'],
@@ -357,8 +359,15 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
             value={form.Status}
             onChange={(e) => setField('Status', e.target.value)}
           >
-            {PIPELINE_STATUSES.map((item) => (
-              <option key={item}>{item}</option>
+            {PIPELINE_STATUSES.includes(form.Status) ? null : (
+              <option value={form.Status}>{form.Status}</option>
+            )}
+            {STATUS_OPT_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.statuses.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -472,7 +481,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
             Close lead
           </button>
         ) : null}
-        {privileges.canPassToTraining && form.Status === 'Demo Done-Closed' && !trainingClient ? (
+        {privileges.canPassToTraining && isCompletedStatus(form.Status) && !trainingClient ? (
           <button
             type="button"
             disabled={busy}

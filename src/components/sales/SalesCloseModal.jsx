@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useCrmStore } from '../../store/crmStore';
-import { CLOSE_OUTCOMES } from '../../utils/constants';
+import { CLOSE_OUTCOMES, COMPLETED_STATUS, isCompletedStatus } from '../../utils/constants';
 import Modal from '../shared/Modal';
 
 export default function SalesCloseModal({ lead, onClose }) {
   const { closeLead } = useCrmStore();
-  const [outcome, setOutcome] = useState('Demo Done-Closed');
+  const [outcome, setOutcome] = useState(COMPLETED_STATUS);
   const [comment, setComment] = useState('');
   const [passToTraining, setPassToTraining] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export default function SalesCloseModal({ lead, onClose }) {
       await closeLead(lead, {
         outcome,
         comment: comment || `Marked ${outcome}`,
-        passToTraining: outcome === 'Demo Done-Closed' && passToTraining,
+        passToTraining: isCompletedStatus(outcome) && passToTraining,
       });
       onClose();
     } catch (err) {
@@ -59,7 +59,7 @@ export default function SalesCloseModal({ lead, onClose }) {
         />
       </label>
 
-      {outcome === 'Demo Done-Closed' ? (
+      {isCompletedStatus(outcome) ? (
         <label className="mt-4 flex items-start gap-2 rounded border border-emerald-200 bg-emerald-50 p-3 text-sm">
           <input
             type="checkbox"

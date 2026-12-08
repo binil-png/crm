@@ -11,6 +11,7 @@ import {
   REGIONS,
   SPECIALIZATIONS,
   STATUS_GROUPS,
+  STATUS_OPT_GROUPS,
   appendStageComment,
   findClientForLead,
   formatDate,
@@ -22,6 +23,7 @@ import {
   isCompletedLead,
   leadKey,
   normalizeTrainingStatus,
+  normalizeUserType,
   parseSheetDate,
   parseStageComments,
   pipelineColor,
@@ -57,7 +59,7 @@ const SALES_TABLE_HEADERS = [
 
 export default function LeadKanban() {
   const { user, privileges, directory } = useAuth();
-  const { leads, leadSheets, createLead, clients, updateLead, scheduleCall, completeCall } = useCrmStore();
+  const { leads, leadSheets, createLead, clients, updateLead, scheduleCall, completeCall, users } = useCrmStore();
   const now = useNow(15000);
   const [group, setGroup] = useState('All');
   const [status, setStatus] = useState('All');
@@ -74,21 +76,22 @@ export default function LeadKanban() {
   const [statusBusy, setStatusBusy] = useState('');
   const [tableError, setTableError] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState('training');
+  const [drawerTab, setDrawerTab] = useState('calls');
   const [dropBusy, setDropBusy] = useState(false);
   const skipRowClick = useRef(false);
 
   const sheetOptions = useMemo(() => {
     const names = [];
     const seen = new Set();
-    [...leadSheets, ...leads.map((lead) => lead._sheet)].forEach((name) => {
+    const fromUsers = (users || []).map((row) => String(row['Sheet Name'] || row.sheetName || '').trim());
+    [...leadSheets, ...leads.map((lead) => lead._sheet), ...fromUsers].forEach((name) => {
       const title = String(name || '').trim();
       if (!title || seen.has(title)) return;
       seen.add(title);
       names.push(title);
     });
-    return names;
-  }, [leadSheets, leads]);
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [leadSheets, leads, users]);
 
   useEffect(() => {
     if (defaultedSheet.current || privileges.leadOrAdmin) return;
@@ -142,10 +145,20 @@ export default function LeadKanban() {
     }
   };
 
-  const executives = useMemo(
-    () => [...new Set(leads.map((lead) => lead.Executive).filter(Boolean))],
-    [leads]
-  );
+  const executives = useMemo(() => {
+    const names = new Set();
+    leads.forEach((lead) => {
+      const name = String(lead.Executive || '').trim();
+      if (name) names.add(name);
+    });
+    (users || []).forEach((row) => {
+      const type = normalizeUserType(row['User Type']);
+      if (type === 'Technical support') return;
+      const name = String(row.Username || '').trim();
+      if (name) names.add(name);
+    });
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [leads, users]);
   const sources = useMemo(
     () => [...new Set(leads.map((lead) => lead.Source).filter(Boolean))].sort(),
     [leads]
@@ -246,7 +259,7 @@ export default function LeadKanban() {
           />
         </label>
         <label className="text-xs font-medium text-slate-600">
-          Sheet
+          Executive
           <select
             className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
             value={sheet}
@@ -255,7 +268,7 @@ export default function LeadKanban() {
               setPage(0);
             }}
           >
-            <option value="All">All sheets</option>
+            <option value="All">All executives</option>
             {sheetOptions.map((name) => (
               <option key={name}>{name}</option>
             ))}
@@ -272,8 +285,12 @@ export default function LeadKanban() {
             }}
           >
             <option value="All">All statuses</option>
-            {PIPELINE_STATUSES.map((item) => (
-              <option key={item}>{item}</option>
+            {STATUS_OPT_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.statuses.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -304,7 +321,13 @@ export default function LeadKanban() {
             <tr>
               {SALES_TABLE_HEADERS.map((header) => (
                 <th key={header} className="whitespace-nowrap border border-slate-300 px-3 py-2.5">
-                  {header === 'Scheduled Date' ? 'Schedule' : header}
+                  {header === 'Scheduled Date'
+                    ? 'Schedule'
+                    : header === 'Sheet'
+                      ? 'Executive'
+                      : header === 'Executive'
+                        ? 'Attended Executive'
+                        : header}
                 </th>
               ))}
             </tr>
@@ -548,7 +571,6 @@ function CommentCell({ comment, onOpen, canPass = false, onPassDrag }) {
 
 function StatusSelect({ lead, busy, trainingClient, canPass, readOnly, onChange }) {
   const current = lead.Status || 'New';
-  const options = PIPELINE_STATUSES.includes(current) ? PIPELINE_STATUSES : [current, ...PIPELINE_STATUSES];
   return (
     <div
       className="min-w-[160px]"
@@ -561,10 +583,15 @@ function StatusSelect({ lead, busy, trainingClient, canPass, readOnly, onChange 
         value={current}
         onChange={(event) => onChange(lead, event.target.value)}
       >
-        {options.map((item) => (
-          <option key={item} value={item}>
-            {item}
-          </option>
+        {PIPELINE_STATUSES.includes(current) ? null : <option value={current}>{current}</option>}
+        {STATUS_OPT_GROUPS.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.statuses.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
       {trainingClient ? (
@@ -663,7 +690,7 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
       <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
         {error ? <p className="md:col-span-2 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
         <label className="text-sm">
-          Sheet
+          Executive
           <select
             className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
             value={form._sheet}
@@ -675,7 +702,7 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
           </select>
         </label>
         <label className="text-sm">
-          Executive
+          Attended Executive
           <input
             className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
             value={form.Executive}
@@ -796,8 +823,12 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
             value={form.Status}
             onChange={(e) => setForm((prev) => ({ ...prev, Status: e.target.value }))}
           >
-            {PIPELINE_STATUSES.map((item) => (
-              <option key={item}>{item}</option>
+            {STATUS_OPT_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.statuses.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
