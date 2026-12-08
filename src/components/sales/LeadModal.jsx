@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import PhoneActions from './PhoneActions';
 import { useAuth } from '../../context/AuthContext';
@@ -44,6 +44,20 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
   const [attendees, setAttendees] = useState([lead['Email ID'], user?.email].filter(Boolean).join(', '));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const scheduleRef = useRef(null);
+
+  useEffect(() => {
+    if (commentsOnly) return undefined;
+    const node = scheduleRef.current;
+    if (!node) return undefined;
+    const focusField = () => {
+      node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const field = node.querySelector('input:not([type="hidden"]), select, textarea');
+      if (field && typeof field.focus === 'function') field.focus();
+    };
+    const frame = requestAnimationFrame(focusField);
+    return () => cancelAnimationFrame(frame);
+  }, [commentsOnly]);
 
   const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
   const actions = nextSalesActions(form.Status);
@@ -348,7 +362,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
             ))}
           </select>
         </label>
-        <div className="md:col-span-2">
+        <div className="md:col-span-2" ref={closed ? scheduleRef : undefined}>
           <ScheduleDateTimeFields
             value={form['Scheduled Date']}
             onChange={(next) => {
@@ -365,7 +379,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
       </div>
 
       {!closed ? (
-        <div className="mt-4 rounded border border-slate-200 p-3">
+        <div ref={scheduleRef} className="mt-4 rounded border border-slate-200 p-3">
           <p className="text-sm font-medium">Schedule a call</p>
           <p className="text-xs text-slate-500">Saves the time on the lead and creates a calendar event.</p>
           <div className="mt-2 grid gap-3 md:grid-cols-2">
