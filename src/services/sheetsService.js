@@ -545,12 +545,41 @@ const listLeadSheetNames = async (existingTitles) => {
 };
 
 const leadObjectsFromSheet = async (sheetName) => {
-  const values = await getValues(a1(sheetName, 'A:Q'), salesId());
+  const values = await getValues(a1(sheetName, 'A:AZ'), salesId());
   return rowsToObjects(values, LEAD_HEADERS).map((lead) => ({
     ...lead,
     Status: normalizeStatus(lead.Status),
     _sheet: sheetName,
+    Executive: String(lead.Executive || '').trim() || sheetName,
   }));
+};
+
+const sameLeadSheetName = (left, right) =>
+  String(left || '').trim().toLowerCase() === String(right || '').trim().toLowerCase();
+
+const resolveLeadTabTitle = (wanted, titles) => {
+  const titleSet = titles instanceof Set ? titles : new Set(titles || []);
+  let title = matchWorkbookTitle(wanted, titleSet);
+  if (title) return title;
+  const compact = wanted.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return [...titleSet].find((item) => String(item).toLowerCase().replace(/[^a-z0-9]/g, '') === compact) || '';
+};
+
+export const getLeadsFromSheet = async (sheetName) => {
+  const wanted = String(sheetName || '').trim();
+  if (!wanted) return [];
+  if (isDemoMode()) {
+    const all = await mock.mockGetLeads();
+    return all.filter((lead) => sameLeadSheetName(lead._sheet, wanted));
+  }
+  try {
+    return await leadObjectsFromSheet(wanted);
+  } catch (error) {
+    const titles = new Set(sheetTitles(await getSpreadsheet({ spreadsheetId: salesId() })));
+    const title = resolveLeadTabTitle(wanted, titles);
+    if (!title || title === wanted) throw error;
+    return leadObjectsFromSheet(title);
+  }
 };
 
 export const getLeadSheets = async () => {
@@ -589,7 +618,7 @@ export const loadCrmSnapshot = async () => {
   const useSettings = titleSet.has(SHEETS.SETTINGS);
   const salesRanges = [
     useSettings ? a1(SHEETS.SETTINGS, 'A:A') : null,
-    ...leadCandidates.map((title) => a1(title, 'A:Q')),
+    ...leadCandidates.map((title) => a1(title, 'A:Z')),
     ...salesExtras.map((title) => a1(title, 'A:Z')),
   ].filter(Boolean);
   const salesRows = salesRanges.length
@@ -611,6 +640,7 @@ export const loadCrmSnapshot = async () => {
       ...lead,
       Status: normalizeStatus(lead.Status),
       _sheet: name,
+      Executive: String(lead.Executive || '').trim() || name,
     }));
   });
 
@@ -678,7 +708,8 @@ export const getLeads = async () => {
 
 export const addLead = async (lead) => {
   if (isDemoMode()) return mock.mockAddLead(lead);
-  const sheetName = lead._sheet || String(lead.Executive || 'SALES').trim().toUpperCase();
+  const sheetName = String(lead._sheet || lead.Executive || '').trim();
+  if (!sheetName) throw new Error('Executive tab is required.');
   const titles = new Set(sheetTitles(await getSpreadsheet({ spreadsheetId: salesId() })));
   if (!titles.has(sheetName)) {
     await ensureSheetWithHeaders(titles, sheetName, LEAD_HEADERS, undefined, salesId());
@@ -686,7 +717,12 @@ export const addLead = async (lead) => {
   const existing = await leadObjectsFromSheet(sheetName);
   const nextNo =
     existing.reduce((max, row) => Math.max(max, Number(row['Sl No']) || 0), 0) + 1;
-  const payload = { ...lead, 'Sl No': lead['Sl No'] || String(nextNo), _sheet: sheetName };
+  const payload = {
+    ...lead,
+    'Sl No': lead['Sl No'] || String(nextNo),
+    _sheet: sheetName,
+    Executive: String(lead.Executive || '').trim() || sheetName,
+  };
   await appendValues(a1(sheetName, 'A:Q'), [objectToRow(payload, LEAD_HEADERS)], salesId());
   return payload;
 };
@@ -929,7 +965,7 @@ export const updateWorklog = (logId, patch) => updateObjectById(SHEETS.LOGS, 'Lo
 export const addAudit = async (entry) => appendObject(SHEETS.AUDIT, entry, HEADERS[SHEETS.AUDIT]);
 
 export const appendLeadComment = async (lead, note) => {
-  const comments = appendStageComment(lead.Comments, note);
+  const comments = appendStageComment(lead.Comments, note, lead.Status);
   return updateLead(lead, { Comments: comments });
 };
 

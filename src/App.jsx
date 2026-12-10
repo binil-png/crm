@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from './context/AuthContext';
 import { useCrmStore } from './store/crmStore';
 import { ROLES } from './utils/constants';
@@ -19,7 +20,13 @@ import NotificationWatcher from './components/shared/NotificationWatcher';
 
 export default function App() {
   const { isAuthenticated, booting, role, privileges, error } = useAuth();
-  const { refreshAll, error: dataError, loading } = useCrmStore();
+  const { refreshAll, error: dataError, loading } = useCrmStore(
+    useShallow((state) => ({
+      refreshAll: state.refreshAll,
+      error: state.error,
+      loading: state.loading,
+    }))
+  );
   const [tab, setTab] = useState('main');
 
   useEffect(() => {

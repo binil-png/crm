@@ -5,7 +5,8 @@ import Modal from '../shared/Modal';
 import ScheduleDateTimeFields from '../sales/ScheduleDateTimeFields';
 
 export default function LeaveRescheduleModal({ userEmail, date, reason, onClose }) {
-  const { sessions, applyLeaveAndReschedule } = useCrmStore();
+  const sessions = useCrmStore((state) => state.sessions);
+  const applyLeaveAndReschedule = useCrmStore((state) => state.applyLeaveAndReschedule);
   const affected = useMemo(
     () =>
       sessions.filter(

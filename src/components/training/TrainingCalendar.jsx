@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import useNow from '../../hooks/useNow';
@@ -174,7 +175,16 @@ const writeDragPayload = (event, payload, effect = 'copy') => {
 
 export default function TrainingCalendar() {
   const { user, privileges, applyDirectory } = useAuth();
-  const { clients, sessions, users, scheduleSessions, rescheduleSession, updateDirectoryUser } = useCrmStore();
+  const { clients, sessions, users, scheduleSessions, rescheduleSession, updateDirectoryUser } = useCrmStore(
+    useShallow((state) => ({
+      clients: state.clients,
+      sessions: state.sessions,
+      users: state.users,
+      scheduleSessions: state.scheduleSessions,
+      rescheduleSession: state.rescheduleSession,
+      updateDirectoryUser: state.updateDirectoryUser,
+    }))
+  );
   const team = useMemo(
     () => listTrainingTeam({ clients, sessions, users, extra: [user?.email], currentEmail: user?.email }),
     [clients, sessions, users, user?.email]
@@ -1000,7 +1010,13 @@ function sessionToClientStatus(session) {
 }
 
 function SessionPopover({ session, client, onClose }) {
-  const { updateSession, updateClient, setClientTrainingStatus } = useCrmStore();
+  const { updateSession, updateClient, setClientTrainingStatus } = useCrmStore(
+    useShallow((state) => ({
+      updateSession: state.updateSession,
+      updateClient: state.updateClient,
+      setClientTrainingStatus: state.setClientTrainingStatus,
+    }))
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [askingReason, setAskingReason] = useState(false);

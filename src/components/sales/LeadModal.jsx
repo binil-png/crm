@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { History, Pencil } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import PhoneActions from './PhoneActions';
+import LeadHistoryTree from './LeadHistoryTree';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import { createCalendarEvent } from '../../services/calendarService';
@@ -12,7 +14,9 @@ import {
   REGIONS,
   SPECIALIZATIONS,
   STATUS_OPT_GROUPS,
+  VISIBLE_PIPELINE_STATUSES,
   appendStageComment,
+  categoryForStatus,
   findClientForLead,
   formatDdMmYyyyHm,
   formatScheduleRelative,
@@ -26,6 +30,7 @@ import {
   nextSalesActions,
   normalizeTrainingStatus,
   parseStageComments,
+  pipelineColor,
   toLocalInput,
 } from '../../utils/constants';
 import Modal from '../shared/Modal';
@@ -33,8 +38,18 @@ import ScheduleDateTimeFields from './ScheduleDateTimeFields';
 
 export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' }) {
   const { user, privileges } = useAuth();
-  const { updateLead, passToTraining, scheduleCall, completeCall, deleteLeadComment, clients } = useCrmStore();
+  const { updateLead, passToTraining, scheduleCall, completeCall, deleteLeadComment, clients } = useCrmStore(
+    useShallow((state) => ({
+      updateLead: state.updateLead,
+      passToTraining: state.passToTraining,
+      scheduleCall: state.scheduleCall,
+      completeCall: state.completeCall,
+      deleteLeadComment: state.deleteLeadComment,
+      clients: state.clients,
+    }))
+  );
   const commentsOnly = mode === 'comments';
+  const [view, setView] = useState('history');
   const [form, setForm] = useState({ ...lead });
   const [stageNote, setStageNote] = useState('');
   const [demoStart, setDemoStart] = useState(toLocalInput(lead['Scheduled Date']) || toLocalInput(new Date().toISOString()));
@@ -47,9 +62,18 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scheduleRef = useRef(null);
+  const openLeadKey = leadKey(lead);
 
   useEffect(() => {
-    if (commentsOnly) return undefined;
+    setForm({ ...lead });
+  }, [lead]);
+
+  useEffect(() => {
+    setView('history');
+  }, [openLeadKey]);
+
+  useEffect(() => {
+    if (commentsOnly || view !== 'edit') return undefined;
     const node = scheduleRef.current;
     if (!node) return undefined;
     const focusField = () => {
@@ -59,7 +83,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
     };
     const frame = requestAnimationFrame(focusField);
     return () => cancelAnimationFrame(frame);
-  }, [commentsOnly]);
+  }, [commentsOnly, view]);
 
   const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
   const actions = nextSalesActions(form.Status);
@@ -67,9 +91,10 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
   const trainingClient = findClientForLead(clients, form);
   const scheduleAt = getLeadScheduleAt(form);
   const scheduleState = getCallScheduleState(form, new Date());
+  const showHistory = commentsOnly || view === 'history';
 
   const persist = async (next, note) => {
-    const comments = note ? appendStageComment(next.Comments, note) : next.Comments;
+    const comments = note ? appendStageComment(next.Comments, note, next.Status) : next.Comments;
     const saved = await updateLead(lead, { ...next, Comments: comments });
     setForm(saved);
     return saved;
@@ -80,7 +105,8 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
     setError('');
     try {
       await persist(form, stageNote);
-      onClose();
+      setStageNote('');
+      setView('history');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -143,9 +169,11 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
         end,
         note: stageNote || `Call scheduled for ${formatDdMmYyyyHm(new Date(start))}`,
       });
-      onClose();
+      const next = useCrmStore.getState().leads.find((item) => leadKey(item) === leadKey(form));
+      if (next) setForm(next);
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };
@@ -164,86 +192,41 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
     }
   };
 
-  const commentsPanel = (
-        <div className={commentsOnly ? '' : 'md:col-span-2 rounded border border-slate-200 p-3'}>
-          <p className="text-sm font-medium">Comments</p>
-          <div className="mt-2 space-y-1">
-            {parseStageComments(form.Comments).length === 0 ? (
-              <p className="text-sm text-slate-500">No comments yet.</p>
-            ) : (
-              parseStageComments(form.Comments).map((item) => (
-                <div key={item.num} className="flex items-start gap-2 rounded bg-slate-50 px-2 py-1">
-                  <p className="flex-1 text-sm">{item.raw}</p>
-                  {privileges.canEditLead ? (
-                    <button
-                      type="button"
-                      title="Delete comment"
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        setError('');
-                        try {
-                          const saved = await deleteLeadComment(form, item.num);
-                          setForm(saved);
-                        } catch (err) {
-                          setError(err.message);
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  ) : null}
-                </div>
-              ))
-            )}
-          </div>
-          <div className="mt-3 flex gap-2">
-            <input
-              className="flex-1 rounded border border-slate-300 px-3 py-2 text-sm"
-              value={stageNote}
-              onChange={(e) => setStageNote(e.target.value)}
-              placeholder={`Stage ${parseStageComments(form.Comments).reduce((max, item) => Math.max(max, item.num), 0) + 1} message`}
-            />
-            <button
-              type="button"
-              disabled={busy || !stageNote.trim()}
-              onClick={async () => {
-                setBusy(true);
-                setError('');
-                try {
-                  await persist(form, stageNote.trim());
-                  setStageNote('');
-                } catch (err) {
-                  setError(err.message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
-            >
-              Add comment
-            </button>
-          </div>
-        </div>
-  );
+  const deleteStage = async (stage) => {
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await deleteLeadComment(form, stage.num);
+      setForm(saved);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  if (commentsOnly) {
-    return (
-      <Modal title={`Comments · ${form['Customer Name']}`} onClose={onClose}>
-        {error ? <p className="mb-3 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
-        {commentsPanel}
-      </Modal>
-    );
-  }
+  const addStage = async () => {
+    if (!stageNote.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await persist(form, stageNote.trim());
+      setStageNote('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  return (
-    <Modal title={`${form['Customer Name']} · ${form._sheet} #${form['Sl No']}`} onClose={onClose} wide>
-      {error ? <p className="mb-3 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
+  const scheduleSection = (
+    <div ref={scheduleRef} className="h-full space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <div>
+        <p className="text-sm font-semibold text-slate-800">Schedule</p>
+        <p className="text-xs text-slate-500">Call and demo times for this lead.</p>
+      </div>
       {scheduleState === 'overdue' ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-800">
           <p>
             Overdue: this call was scheduled for {formatDdMmYyyyHm(scheduleAt)} ({formatScheduleRelative(scheduleAt)}).
           </p>
@@ -271,153 +254,42 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
         </div>
       ) : null}
       {scheduleState === 'soon' ? (
-        <p className="mb-3 rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
+        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
           Starting soon: call {lead['Customer Name']} {formatScheduleRelative(scheduleAt)}.
         </p>
       ) : null}
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {[
-          ['Customer Name', 'Customer Name'],
-          ['Executive', 'Attended Executive'],
-          ['Email ID', 'Email ID'],
-          ['Contact Number', 'Contact Number'],
-          ['Country', 'Country'],
-          ['State', 'State'],
-          ['City', 'City'],
-          ['Source(Remarks)', 'Source(Remarks)'],
-        ].map(([key, label]) => (
-          <label key={key} className="block text-sm">
-            {label}
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              value={form[key] || ''}
-              onChange={(e) => setField(key, e.target.value)}
+      <div className="rounded border border-slate-200 bg-white p-3">
+        <p className="text-sm font-medium">Schedule a call</p>
+        <p className="text-xs text-slate-500">Saves the time on the lead and creates a calendar event.</p>
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          <div className="md:col-span-2">
+            <ScheduleDateTimeFields
+              value={callStart}
+              onChange={(next) => {
+                setCallStart(toLocalInput(next));
+                setField('Scheduled Date', next);
+              }}
+              dateLabel="Call date"
+              timeLabel="Call time"
             />
-            {key === 'Contact Number' && form[key] ? (
-              <div className="mt-1">
-                <PhoneActions value={form[key]} showNumber={false} />
-              </div>
-            ) : null}
-          </label>
-        ))}
-
-        <label className="block text-sm">
-          Source
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Source || ''}
-            onChange={(e) => setField('Source', e.target.value)}
-          >
-            {LEAD_SOURCES.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm">
-          Specialization
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Specialization || ''}
-            onChange={(e) => setField('Specialization', e.target.value)}
-          >
-            <option value=""></option>
-            {SPECIALIZATIONS.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm">
-          Language
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Language || ''}
-            onChange={(e) => setField('Language', e.target.value)}
-          >
-            <option value=""></option>
-            {LANGUAGES.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm">
-          Region
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Region || 'Domestic'}
-            onChange={(e) => setField('Region', e.target.value)}
-          >
-            {REGIONS.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm">
-          Status
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Status}
-            onChange={(e) => setField('Status', e.target.value)}
-          >
-            {PIPELINE_STATUSES.includes(form.Status) ? null : (
-              <option value={form.Status}>{form.Status}</option>
-            )}
-            {STATUS_OPT_GROUPS.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.statuses.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <div className="md:col-span-2" ref={closed ? scheduleRef : undefined}>
-          <ScheduleDateTimeFields
-            value={form['Scheduled Date']}
-            onChange={(next) => {
-              setField('Scheduled Date', next);
-              const local = toLocalInput(next);
-              if (local) {
-                setCallStart(local);
-                setDemoStart(local);
-              }
-            }}
-          />
-        </div>
-        {commentsPanel}
-      </div>
-
-      {!closed ? (
-        <div ref={scheduleRef} className="mt-4 rounded border border-slate-200 p-3">
-          <p className="text-sm font-medium">Schedule a call</p>
-          <p className="text-xs text-slate-500">Saves the time on the lead and creates a calendar event.</p>
-          <div className="mt-2 grid gap-3 md:grid-cols-2">
-            <div className="md:col-span-2">
-              <ScheduleDateTimeFields
-                value={callStart}
-                onChange={(next) => {
-                  setCallStart(toLocalInput(next));
-                  setField('Scheduled Date', next);
-                }}
-                dateLabel="Call date"
-                timeLabel="Call time"
-              />
-            </div>
-            <label className="text-sm">
-              Duration
-              <select
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-                value={callMinutes}
-                onChange={(e) => setCallMinutes(Number(e.target.value))}
-              >
-                {[15, 30, 45, 60].map((item) => (
-                  <option key={item} value={item}>
-                    {item} min
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
+          <label className="text-sm">
+            Duration
+            <select
+              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+              value={callMinutes}
+              onChange={(e) => setCallMinutes(Number(e.target.value))}
+            >
+              {[15, 30, 45, 60].map((item) => (
+                <option key={item} value={item}>
+                  {item} min
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {privileges.canEditLead ? (
           <button
             type="button"
             disabled={busy}
@@ -426,11 +298,11 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
           >
             {busy ? 'Scheduling…' : 'Schedule call'}
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       {isDemoStatus(form.Status) || form.Status === 'Demo Scheduled' ? (
-        <div className="mt-4 rounded border border-slate-200 p-3">
+        <div className="rounded border border-slate-200 bg-white p-3">
           <p className="text-sm font-medium">Demo schedule</p>
           <div className="mt-2 grid gap-3 md:grid-cols-2">
             <ScheduleDateTimeFields
@@ -456,47 +328,238 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
           </label>
         </div>
       ) : null}
+    </div>
+  );
 
-      <div className="mt-5 flex flex-wrap gap-2">
-        {privileges.canEditLead ? (
-          <button type="button" onClick={save} disabled={busy} className="rounded bg-slate-900 px-4 py-2 text-white">
-            Save lead
-          </button>
-        ) : null}
-        {privileges.canEditLead
-          ? actions.map((status) => (
-              <button
-                key={status}
-                type="button"
-                disabled={busy}
-                onClick={() => applyStatus(status)}
-                className="rounded border border-slate-300 px-3 py-2 text-sm"
+  const stageComposer = (
+    <div className="mt-3 flex gap-2">
+      <input
+        className="flex-1 rounded border border-slate-300 px-3 py-2 text-sm"
+        value={stageNote}
+        onChange={(e) => setStageNote(e.target.value)}
+        placeholder={`Stage ${parseStageComments(form.Comments).reduce((max, item) => Math.max(max, item.num), 0) + 1} message`}
+      />
+      <button
+        type="button"
+        disabled={busy || !stageNote.trim()}
+        onClick={addStage}
+        className="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
+      >
+        Add comment
+      </button>
+    </div>
+  );
+
+  const headerActions =
+    commentsOnly || !privileges.canEditLead ? null : showHistory ? (
+      <button
+        type="button"
+        onClick={() => setView('edit')}
+        className="inline-flex items-center gap-1 rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+      >
+        <Pencil size={14} />
+        Edit
+      </button>
+    ) : (
+      <button
+        type="button"
+        onClick={() => setView('history')}
+        className="inline-flex items-center gap-1 rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+      >
+        <History size={14} />
+        History
+      </button>
+    );
+
+  return (
+    <Modal
+      title={`${form['Customer Name']} · ${form._sheet} #${form['Sl No']}`}
+      onClose={onClose}
+      screen
+      headerActions={headerActions}
+    >
+      {error ? <p className="mb-3 shrink-0 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.7fr)]">
+      {showHistory ? (
+        <section className="min-h-0 overflow-y-auto pr-1">
+          <p className="mb-3 text-sm font-semibold text-slate-800">History</p>
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+            <span className={`rounded px-2 py-0.5 text-xs font-medium ${pipelineColor(form.Status)}`}>
+              {form.Status || '—'}
+            </span>
+            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+              {categoryForStatus(form.Status)}
+            </span>
+            {form._sheet ? <span className="text-slate-500">{form._sheet}</span> : null}
+            {form.Executive && form.Executive !== form._sheet ? (
+              <span className="text-slate-500">Attended {form.Executive}</span>
+            ) : null}
+            {form['Contact Number'] ? <PhoneActions value={form['Contact Number']} compact /> : null}
+          </div>
+          <LeadHistoryTree
+            comments={form.Comments}
+            currentStatus={form.Status}
+            canDelete={privileges.canEditLead}
+            busy={busy}
+            onDelete={deleteStage}
+          />
+          {privileges.canEditLead ? stageComposer : null}
+        </section>
+      ) : (
+        <section className="min-h-0 overflow-y-auto pr-1">
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="block text-sm">
+              Executive
+              <input
+                className="mt-1 w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-slate-700"
+                value={form._sheet || ''}
+                readOnly
+              />
+            </label>
+            {[
+              ['Customer Name', 'Customer Name'],
+              ['Executive', 'Attended Executive'],
+              ['Email ID', 'Email ID'],
+              ['Contact Number', 'Contact Number'],
+              ['Country', 'Country'],
+              ['State', 'State'],
+              ['City', 'City'],
+              ['Source(Remarks)', 'Source(Remarks)'],
+            ].map(([key, label]) => (
+              <label key={key} className="block text-sm">
+                {label}
+                <input
+                  className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                  value={form[key] || ''}
+                  onChange={(e) => setField(key, e.target.value)}
+                />
+                {key === 'Contact Number' && form[key] ? (
+                  <div className="mt-1">
+                    <PhoneActions value={form[key]} showNumber={false} />
+                  </div>
+                ) : null}
+              </label>
+            ))}
+
+            <label className="block text-sm">
+              Source
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Source || ''}
+                onChange={(e) => setField('Source', e.target.value)}
               >
-                {status}
+                {LEAD_SOURCES.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              Specialization
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Specialization || ''}
+                onChange={(e) => setField('Specialization', e.target.value)}
+              >
+                <option value=""></option>
+                {SPECIALIZATIONS.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              Language
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Language || ''}
+                onChange={(e) => setField('Language', e.target.value)}
+              >
+                <option value=""></option>
+                {LANGUAGES.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              Region
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Region || 'Domestic'}
+                onChange={(e) => setField('Region', e.target.value)}
+              >
+                {REGIONS.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm md:col-span-2">
+              Status
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Status}
+                onChange={(e) => setField('Status', e.target.value)}
+              >
+                {VISIBLE_PIPELINE_STATUSES.includes(form.Status) ? null : (
+                  <option value={form.Status}>{form.Status}</option>
+                )}
+                {STATUS_OPT_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.statuses.map((item) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {privileges.canEditLead ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={save} disabled={busy} className="rounded bg-slate-900 px-4 py-2 text-white">
+                Save lead
               </button>
-            ))
-          : null}
-        {privileges.canEditLead && !closed ? (
-          <button type="button" onClick={() => onCloseDeal(form)} className="rounded bg-emerald-700 px-4 py-2 text-white">
-            Close lead
-          </button>
-        ) : null}
-        {privileges.canPassToTraining && isCompletedStatus(form.Status) && !trainingClient ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handOff}
-            className="rounded bg-sky-700 px-4 py-2 text-white disabled:opacity-50"
-          >
-            {busy ? 'Passing…' : 'Pass to training team'}
-          </button>
-        ) : null}
-        {trainingClient ? (
-          <span className="self-center text-sm text-sky-800">
-            Passed to training · {normalizeTrainingStatus(trainingClient.Training_Status)}
-            {trainingClient.Assigned_Trainer ? ` · ${trainingClient.Assigned_Trainer}` : ''}
-          </span>
-        ) : null}
+              {actions.map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => applyStatus(status)}
+                  className="rounded border border-slate-300 px-3 py-2 text-sm"
+                >
+                  {status}
+                </button>
+              ))}
+              {!closed ? (
+                <button
+                  type="button"
+                  onClick={() => onCloseDeal(form)}
+                  className="rounded bg-emerald-700 px-4 py-2 text-white"
+                >
+                  Close lead
+                </button>
+              ) : null}
+              {privileges.canPassToTraining && isCompletedStatus(form.Status) && !trainingClient ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handOff}
+                  className="rounded bg-sky-700 px-4 py-2 text-white disabled:opacity-50"
+                >
+                  {busy ? 'Passing…' : 'Pass to training team'}
+                </button>
+              ) : null}
+              {trainingClient ? (
+                <span className="self-center text-sm text-sky-800">
+                  Passed to training · {normalizeTrainingStatus(trainingClient.Training_Status)}
+                  {trainingClient.Assigned_Trainer ? ` · ${trainingClient.Assigned_Trainer}` : ''}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      )}
+
+      <aside className="min-h-0 overflow-y-auto">{scheduleSection}</aside>
       </div>
     </Modal>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { LogOut, RefreshCw, UserRound } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import { ROLES, ROLE_LABELS } from '../../utils/constants';
@@ -19,8 +20,15 @@ const formatSynced = (at, now) => {
 
 export default function Navbar() {
   const { user, role, userType, userRole, privileges, isRegistered, switchRole, logout, registration } = useAuth();
-  const { refreshAll, loading, syncing, lastSyncedAt } = useCrmStore();
-  const now = useNow(10000);
+  const { refreshAll, loading, syncing, lastSyncedAt } = useCrmStore(
+    useShallow((state) => ({
+      refreshAll: state.refreshAll,
+      loading: state.loading,
+      syncing: state.syncing,
+      lastSyncedAt: state.lastSyncedAt,
+    }))
+  );
+  const now = useNow(30000);
   const headerRef = useRef(null);
 
   useEffect(() => {

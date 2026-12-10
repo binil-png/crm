@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import {
@@ -12,7 +13,13 @@ import {
 
 export default function UsersPanel() {
   const { user, privileges, applyDirectory } = useAuth();
-  const { users, updateDirectoryUser, refreshAll } = useCrmStore();
+  const { users, updateDirectoryUser, refreshAll } = useCrmStore(
+    useShallow((state) => ({
+      users: state.users,
+      updateDirectoryUser: state.updateDirectoryUser,
+      refreshAll: state.refreshAll,
+    }))
+  );
   const [error, setError] = useState('');
   const [busyEmail, setBusyEmail] = useState('');
 

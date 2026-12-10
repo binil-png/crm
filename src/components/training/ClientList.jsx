@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import useNow from '../../hooks/useNow';
@@ -29,7 +30,18 @@ import WorkTypeSelect from './WorkTypeSelect';
 export default function ClientList() {
   const { user, privileges } = useAuth();
   const { clients, leads, pickClient, assignTrainer, sessions, users, setClientTrainingStatus, updateClient } =
-    useCrmStore();
+    useCrmStore(
+      useShallow((state) => ({
+        clients: state.clients,
+        leads: state.leads,
+        pickClient: state.pickClient,
+        assignTrainer: state.assignTrainer,
+        sessions: state.sessions,
+        users: state.users,
+        setClientTrainingStatus: state.setClientTrainingStatus,
+        updateClient: state.updateClient,
+      }))
+    );
   const team = useMemo(
     () => listTrainingTeam({ clients, sessions, users, extra: [user?.email], currentEmail: user?.email }),
     [clients, sessions, users, user?.email]
@@ -211,7 +223,7 @@ export default function ClientList() {
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
                     {source
-                      ? `From ${source._sheet} #${source['Sl No']} · ${source.Executive || 'Sales'} · ${source.Specialization || '—'}`
+                      ? `From ${source._sheet} #${source['Sl No']} · ${source.Specialization || '—'}`
                       : `Lead ${client.Lead_ID || '—'} · ${client.Client_ID}`}
                   </p>
                   {source?.['Contact Number'] ? (

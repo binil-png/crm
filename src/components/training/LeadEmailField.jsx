@@ -5,7 +5,8 @@ import { clientLeadEmail, isValidLeadEmail } from '../../utils/constants';
 import Modal from '../shared/Modal';
 
 export default function LeadEmailField({ client, compact = false }) {
-  const { leads, setClientLeadEmail } = useCrmStore();
+  const leads = useCrmStore((state) => state.leads);
+  const setClientLeadEmail = useCrmStore((state) => state.setClientLeadEmail);
   const current = clientLeadEmail(client, leads);
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(current);

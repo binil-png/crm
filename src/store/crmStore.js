@@ -25,11 +25,37 @@ import {
 const replaceLead = (leads, next) =>
   leads.map((lead) => (leadKey(lead) === leadKey(next) ? next : lead));
 
+const countLeadsBySheet = (leads = []) => {
+  const map = {};
+  leads.forEach((lead) => {
+    const name = String(lead._sheet || '').trim();
+    if (!name) return;
+    const existing = Object.keys(map).find((key) => key.toLowerCase() === name.toLowerCase());
+    const key = existing || name;
+    map[key] = (map[key] || 0) + 1;
+  });
+  return map;
+};
+
+const upsertSheetCount = (current = {}, title, count) => {
+  const next = { ...current };
+  const wanted = String(title || '').trim();
+  if (!wanted) return next;
+  Object.keys(next).forEach((key) => {
+    if (key.toLowerCase() === wanted.toLowerCase()) delete next[key];
+  });
+  next[wanted] = count;
+  return next;
+};
+
 let refreshPromise = null;
+let sheetLoadToken = 0;
 
 export const useCrmStore = create((set, get) => ({
   leads: [],
   leadSheets: [],
+  leadCountsBySheet: {},
+  focusedLeadSheet: '',
   clients: [],
   sessions: [],
   messages: [],
@@ -51,6 +77,7 @@ export const useCrmStore = create((set, get) => ({
       if (silent) set({ syncing: true });
       else set({ loading: true, error: '' });
       try {
+        const focused = force ? '' : String(get().focusedLeadSheet || '').trim();
         const stamp = await getSpreadsheetStamp();
         if (
           silent &&
@@ -63,15 +90,54 @@ export const useCrmStore = create((set, get) => ({
           return;
         }
 
+        if (focused) {
+          const rows = await sheets.getLeadsFromSheet(focused);
+          if (String(get().focusedLeadSheet || '').trim() !== focused) {
+            set({ loading: false, syncing: false });
+            return;
+          }
+          const fetchedTitle = String(rows[0]?._sheet || focused).trim();
+          set({
+            leads: rows,
+            leadCountsBySheet: upsertSheetCount(get().leadCountsBySheet, fetchedTitle, rows.length),
+            loading: false,
+            syncing: false,
+            lastSyncedAt: Date.now(),
+            remoteStamp: stamp || get().remoteStamp,
+            error: '',
+          });
+          return;
+        }
+
         const snapshot = await sheets.loadCrmSnapshot();
+        const focusedNow = String(get().focusedLeadSheet || '').trim();
+        if (focusedNow && !force) {
+          set({
+            leadSheets: snapshot.leadSheets,
+            leadCountsBySheet: countLeadsBySheet(snapshot.leads),
+            clients: snapshot.clients,
+            sessions: snapshot.sessions,
+            messages: snapshot.messages,
+            worklogs: snapshot.worklogs,
+            users: snapshot.users || [],
+            loading: false,
+            syncing: false,
+            lastSyncedAt: Date.now(),
+            remoteStamp: stamp || get().remoteStamp,
+            error: '',
+          });
+          return;
+        }
         set({
           leads: snapshot.leads,
           leadSheets: snapshot.leadSheets,
+          leadCountsBySheet: countLeadsBySheet(snapshot.leads),
           clients: snapshot.clients,
           sessions: snapshot.sessions,
           messages: snapshot.messages,
           worklogs: snapshot.worklogs,
           users: snapshot.users || [],
+          focusedLeadSheet: '',
           loading: false,
           syncing: false,
           lastSyncedAt: Date.now(),
@@ -93,9 +159,53 @@ export const useCrmStore = create((set, get) => ({
     return refreshPromise;
   },
 
+  loadLeadSheetNames: async () => {
+    const current = get().leadSheets;
+    if (current?.length) return current;
+    const names = await sheets.getLeadSheets();
+    if (!names?.length) return names || [];
+    if (get().leadSheets?.length) return get().leadSheets;
+    set({ leadSheets: names });
+    return names;
+  },
+
+  loadLeadsFromSheet: async (sheetName) => {
+    const wanted = String(sheetName || '').trim();
+    if (!wanted || wanted === 'All') return [];
+    const token = ++sheetLoadToken;
+    set({ syncing: true, error: '' });
+    try {
+      const rows = await sheets.getLeadsFromSheet(wanted);
+      if (token !== sheetLoadToken) return rows;
+      const fetchedTitle = String(rows[0]?._sheet || wanted).trim();
+      const nextSheets = [...get().leadSheets];
+      [fetchedTitle, wanted].forEach((name) => {
+        const title = String(name || '').trim();
+        if (!title) return;
+        if (nextSheets.some((item) => String(item).trim().toLowerCase() === title.toLowerCase())) return;
+        nextSheets.push(title);
+      });
+      set({
+        leads: rows,
+        leadSheets: nextSheets,
+        leadCountsBySheet: upsertSheetCount(get().leadCountsBySheet, fetchedTitle, rows.length),
+        focusedLeadSheet: fetchedTitle,
+        syncing: false,
+        lastSyncedAt: Date.now(),
+        error: '',
+      });
+      return rows;
+    } catch (error) {
+      if (token !== sheetLoadToken) return [];
+      const message = error.message || 'Could not load that executive tab.';
+      set({ syncing: false, error: message });
+      throw error;
+    }
+  },
+
   createLead: async (payload) => {
     const lead = await sheets.addLead({
-      Executive: payload.Executive,
+      Executive: payload.Executive || payload._sheet,
       Date: payload.Date || formatDdMmYyyy(new Date()),
       'Customer Name': payload['Customer Name'],
       'Email ID': payload['Email ID'] || '',
@@ -111,7 +221,7 @@ export const useCrmStore = create((set, get) => ({
       Status: payload.Status || 'New',
       Comments: payload.Comments || '',
       'Scheduled Date': payload['Scheduled Date'] || '',
-      _sheet: payload._sheet || String(payload.Executive || '').trim().toUpperCase(),
+      _sheet: String(payload._sheet || payload.Executive || '').trim(),
     });
     const leads = await sheets.getLeads();
     set({ leads });
@@ -139,7 +249,11 @@ export const useCrmStore = create((set, get) => ({
       console.warn(error);
     }
     const scheduled = formatDdMmYyyyHm(startDate);
-    const comments = appendStageComment(lead.Comments, note || `Call scheduled for ${scheduled}`);
+    const comments = appendStageComment(
+      lead.Comments,
+      note || `Call scheduled for ${scheduled}`,
+      lead.Status
+    );
     scheduleTimedPush({
       id: `call-${lead._sheet}-${lead['Sl No']}`,
       startAt: startDate,

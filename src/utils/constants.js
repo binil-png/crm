@@ -207,7 +207,7 @@ export const TO_QUALIFY_STATUSES = [
   'Enquiry (Not called)',
   'Interested',
   'Not Interested',
-  'Not Doctor',
+  'Not a Doctor',
   'Job Enquiry',
   'Invalid Number',
   'Duplicate',
@@ -225,11 +225,7 @@ export const QUALIFIED_STATUSES = [
 ];
 
 export const OTHER_STATUSES = [
-  'New',
-  'Enquiry',
   'No Response',
-  'Demo Scheduled',
-  'Demo Done',
   'Demo Done-Postpone',
   'Paid for Trial',
   'In Follow up',
@@ -241,7 +237,11 @@ export const OTHER_STATUSES = [
   'Existing Follow up',
 ];
 
-export const PIPELINE_STATUSES = [...TO_QUALIFY_STATUSES, ...QUALIFIED_STATUSES, ...OTHER_STATUSES];
+export const HIDDEN_STATUSES = ['New', 'Enquiry', 'Demo Scheduled', 'Demo Done'];
+
+export const VISIBLE_PIPELINE_STATUSES = [...TO_QUALIFY_STATUSES, ...QUALIFIED_STATUSES, ...OTHER_STATUSES];
+
+export const PIPELINE_STATUSES = [...VISIBLE_PIPELINE_STATUSES, ...HIDDEN_STATUSES];
 
 export const STATUS_OPT_GROUPS = [
   { label: 'To Qualify', statuses: TO_QUALIFY_STATUSES },
@@ -256,11 +256,20 @@ export const STATUS_GROUPS = {
   Other: OTHER_STATUSES,
 };
 
+export const HISTORY_CATEGORIES = ['To Qualify', 'Qualified', 'Other'];
+
+export const categoryForStatus = (status) => {
+  const value = normalizeStatus(status);
+  if (TO_QUALIFY_STATUSES.includes(value)) return 'To Qualify';
+  if (QUALIFIED_STATUSES.includes(value)) return 'Qualified';
+  return 'Other';
+};
+
 export const COMPLETED_STATUS = 'Demo Done-(Closed)';
 
 export const CLOSED_STATUSES = [
   'Not Interested',
-  'Not Doctor',
+  'Not a Doctor',
   'Invalid Number',
   'Duplicate',
   'Demo Done-(Not Interested)',
@@ -272,7 +281,7 @@ export const STATUS_NEXT = {
   New: ['Enquiry (Not called)', 'Follow Up For Demo', 'Fixed Demo', 'No Response', 'Invalid Number'],
   'Enquiry (Not called)': ['Follow Up For Demo', 'Fixed Demo', 'Interested', 'Not Interested', 'No Response'],
   Enquiry: ['Enquiry (Not called)', 'Follow Up For Demo', 'Fixed Demo', 'Interested', 'Not Interested', 'No Response'],
-  'Job Enquiry': ['Not Doctor', 'Enquiry (Not called)', 'Not Interested'],
+  'Job Enquiry': ['Not a Doctor', 'Enquiry (Not called)', 'Not Interested'],
   'Follow Up For Demo': ['Fixed Demo', 'No Response', 'Not Interested'],
   'Fixed Demo': ['Demo Done-(Interested)', 'Demo Done', 'No Response', 'Demo Done-Postpone'],
   'Demo Scheduled': ['Fixed Demo', 'Demo Done-(Interested)', 'Demo Done', 'No Response', 'Demo Done-Postpone'],
@@ -747,17 +756,39 @@ export const isLeadHeaderRow = (row = []) => {
   return cells.includes('customer name') && cells.includes('status');
 };
 
+const headerKey = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+const columnIndexForHeader = (headerRow = [], header) => {
+  const wanted = headerKey(header);
+  if (!wanted) return -1;
+  const exact = headerRow.findIndex((cell) => headerKey(cell) === wanted);
+  if (exact >= 0) return exact;
+  const compactWanted = wanted.replace(/\s+/g, '');
+  return headerRow.findIndex((cell) => headerKey(cell).replace(/\s+/g, '') === compactWanted);
+};
+
 export const rowsToObjects = (rows = [], headers = []) => {
   if (!rows.length) return [];
   const headerIndex = rows.findIndex((row) => looksLikeHeader(row, headers) || isLeadHeaderRow(row));
   const start = headerIndex >= 0 ? headerIndex + 1 : 0;
+  const headerRow = headerIndex >= 0 ? rows[headerIndex] : [];
+  const indexes = headers.map((header, col) =>
+    headerRow.length ? columnIndexForHeader(headerRow, header) : col
+  );
   const objects = [];
   for (let i = start; i < rows.length; i += 1) {
     const row = rows[i] || [];
     if (!row.some((cell) => String(cell || '').trim() !== '')) continue;
     const obj = { _row: i + 1 };
     headers.forEach((header, col) => {
-      obj[header] = row[col] ?? '';
+      const index = indexes[col];
+      obj[header] = (index >= 0 ? row[index] : row[col]) ?? '';
     });
     objects.push(obj);
   }
@@ -769,29 +800,128 @@ export const objectToRow = (obj = {}, headers = []) => headers.map((header) => o
 const looksLikeHeader = (row = [], headers = []) =>
   headers.filter(Boolean).some((header, index) => String(row[index] || '').trim() === header);
 
+const STATUS_STOP_WORDS = new Set(['a', 'an', 'the']);
+
+const compactStatusText = (status) =>
+  String(status || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+const significantStatusKey = (status) =>
+  compactStatusText(status)
+    .split(' ')
+    .filter((token) => token && !STATUS_STOP_WORDS.has(token))
+    .join(' ');
+
+const STATUS_ALIASES = {
+  'Follow up- 1 Month': 'Follow up - 1 Month',
+  'Demo Done - Closed': 'Demo Done-(Closed)',
+  'Demo Done-Closed': 'Demo Done-(Closed)',
+  'Demo Done - Not Interested': 'Demo Done-(Not Interested)',
+  'Demo Done-Not Interested': 'Demo Done-(Not Interested)',
+  'Bought another software': 'Demo Done-(Purchased other software)',
+  'Existing User': 'Existing user',
+  Enquery: 'Enquiry',
+  'Enquery (Not called)': 'Enquiry (Not called)',
+  'Enquiry(Not called)': 'Enquiry (Not called)',
+  'Enquery(Not called)': 'Enquiry (Not called)',
+  'Job Enquery': 'Job Enquiry',
+  Intrested: 'Interested',
+  'Not Intrested': 'Not Interested',
+  'Not Doctor': 'Not a Doctor',
+  'Not doctor': 'Not a Doctor',
+  'Not a doctor': 'Not a Doctor',
+  'not a doctor': 'Not a Doctor',
+  'Follow up for Demo': 'Follow Up For Demo',
+  'Follow up For Demo': 'Follow Up For Demo',
+  'In follow up': 'In Follow up',
+  'follow up': 'In Follow up',
+};
+
+const STATUS_ALIASES_LOWER = Object.fromEntries(
+  Object.entries(STATUS_ALIASES).map(([key, value]) => [key.toLowerCase(), value])
+);
+
+let pipelineStatusLookup = null;
+
+const getPipelineStatusLookup = () => {
+  if (pipelineStatusLookup) return pipelineStatusLookup;
+  const byExact = new Map();
+  const byLower = new Map();
+  const byCompact = new Map();
+  const bySignificant = new Map();
+  PIPELINE_STATUSES.forEach((item) => {
+    byExact.set(item, item);
+    byLower.set(item.toLowerCase(), item);
+    byCompact.set(compactStatusText(item), item);
+    bySignificant.set(significantStatusKey(item), item);
+  });
+  pipelineStatusLookup = { byExact, byLower, byCompact, bySignificant };
+  return pipelineStatusLookup;
+};
+
 export const normalizeStatus = (status = '') => {
   const value = String(status).trim();
-  const map = {
-    'Follow up- 1 Month': 'Follow up - 1 Month',
-    'Demo Done - Closed': 'Demo Done-(Closed)',
-    'Demo Done-Closed': 'Demo Done-(Closed)',
-    'Demo Done - Not Interested': 'Demo Done-(Not Interested)',
-    'Demo Done-Not Interested': 'Demo Done-(Not Interested)',
-    'Bought another software': 'Demo Done-(Purchased other software)',
-    'Existing User': 'Existing user',
-    Enquery: 'Enquiry',
-    'Enquery (Not called)': 'Enquiry (Not called)',
-    'Job Enquery': 'Job Enquiry',
-    Intrested: 'Interested',
-    'Not Intrested': 'Not Interested',
-    'Not a Doctor': 'Not Doctor',
-    'Not doctor': 'Not Doctor',
-    'Follow up for Demo': 'Follow Up For Demo',
-    'Follow up For Demo': 'Follow Up For Demo',
-    'In follow up': 'In Follow up',
-    'follow up': 'In Follow up',
-  };
-  return map[value] || value;
+  if (!value) return '';
+  if (STATUS_ALIASES[value]) return STATUS_ALIASES[value];
+  const aliased = STATUS_ALIASES_LOWER[value.toLowerCase()];
+  if (aliased) return aliased;
+  const lookup = getPipelineStatusLookup();
+  if (lookup.byExact.has(value)) return value;
+  const lower = lookup.byLower.get(value.toLowerCase());
+  if (lower) return lower;
+  const compact = lookup.byCompact.get(compactStatusText(value));
+  if (compact) return compact;
+  const significant = lookup.bySignificant.get(significantStatusKey(value));
+  return significant || value;
+};
+
+const compactStatusKey = (status) => compactStatusText(normalizeStatus(status) || status);
+
+const isNotDoctorStatus = (value) => /\bnot\b(?:\s+a)?\s*\bdoctor\b/i.test(String(value || ''));
+
+export const statusesMatch = (left, right) => {
+  const rawLeft = String(left || '').trim();
+  const rawRight = String(right || '').trim();
+  if (!rawLeft || !rawRight) return false;
+  if (rawLeft.toLowerCase() === rawRight.toLowerCase()) return true;
+
+  const leftNorm = normalizeStatus(rawLeft);
+  const rightNorm = normalizeStatus(rawRight);
+  if (leftNorm && rightNorm && leftNorm.toLowerCase() === rightNorm.toLowerCase()) return true;
+  if (isNotDoctorStatus(rawLeft) && isNotDoctorStatus(rawRight)) return true;
+  if (isNotDoctorStatus(leftNorm) && isNotDoctorStatus(rightNorm)) return true;
+
+  const significantLeft = significantStatusKey(leftNorm || rawLeft);
+  const significantRight = significantStatusKey(rightNorm || rawRight);
+  if (significantLeft && significantLeft === significantRight) return true;
+
+  const a = compactStatusText(leftNorm || rawLeft);
+  const b = compactStatusText(rightNorm || rawRight);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return long.startsWith(`${short} `);
+};
+
+export const statusInList = (status, list = []) => list.some((item) => statusesMatch(item, status));
+
+const VISIBLE_STATUS_SET = new Set(VISIBLE_PIPELINE_STATUSES);
+const VISIBLE_STATUS_LOWER = new Map(
+  VISIBLE_PIPELINE_STATUSES.map((item) => [item.toLowerCase(), item])
+);
+
+export const statusFilterBucket = (leadStatus) => {
+  const raw = String(leadStatus || '').trim();
+  if (!raw) return '';
+  const normalized = normalizeStatus(raw);
+  if (VISIBLE_STATUS_SET.has(normalized)) return normalized;
+  const lowerExact =
+    VISIBLE_STATUS_LOWER.get(raw.toLowerCase()) || VISIBLE_STATUS_LOWER.get(normalized.toLowerCase());
+  if (lowerExact) return lowerExact;
+  return VISIBLE_PIPELINE_STATUSES.find((item) => statusesMatch(item, raw)) || '';
 };
 
 export const pipelineColor = (status) => {
@@ -884,7 +1014,8 @@ export const sessionCancelTimeLabel = (session) => {
 
 export const nextPipelineStatus = (status) => (STATUS_NEXT[normalizeStatus(status)] || [])[0] || status;
 
-export const nextSalesActions = (status) => STATUS_NEXT[normalizeStatus(status)] || [];
+export const nextSalesActions = (status) =>
+  (STATUS_NEXT[normalizeStatus(status)] || []).filter((item) => VISIBLE_PIPELINE_STATUSES.includes(item));
 
 export const isDemoStatus = (status) => {
   const value = normalizeStatus(status);
@@ -920,6 +1051,22 @@ export const isCompletedLeadDrag = (event) => {
   return types.includes(COMPLETED_LEAD_DRAG) || types.includes(COMPLETED_LEAD_DRAG_TEXT);
 };
 
+const parsedPipelineStatus = (value) => {
+  const normalized = normalizeStatus(String(value || '').trim());
+  return PIPELINE_STATUSES.includes(normalized) ? normalized : '';
+};
+
+const statusFromChangeNote = (message) => {
+  const match = String(message || '').match(/^status changed to\s+(.+)$/i);
+  return match ? parsedPipelineStatus(match[1]) || normalizeStatus(match[1]) : '';
+};
+
+export const formatStageComment = ({ num, status, message }) => {
+  const text = String(message || '').trim();
+  const label = parsedPipelineStatus(status) || String(status || '').trim();
+  return label ? `Stage ${num} (${label}) ${text}`.trim() : `Stage ${num} ${text}`.trim();
+};
+
 export const parseStageComments = (value) => {
   const text = String(value || '')
     .replace(/\r\n/g, '\n')
@@ -935,34 +1082,98 @@ export const parseStageComments = (value) => {
   return chunks.map((chunk, index) => {
     const match = chunk.match(/^Stage\s*(\d+)\s*[:.\-]?\s*(.*)$/i);
     const num = match ? Number(match[1]) : index + 1;
-    const message = (match ? match[2] : chunk).replace(/^\(([^)]+)\)\s*/, '').trim();
+    const rest = match ? match[2] : chunk;
+    const tagged = rest.match(/^\(([^)]+)\)\s*(.*)$/);
+    const status = tagged ? parsedPipelineStatus(tagged[1]) : '';
+    const message = (status ? tagged[2] : rest).trim();
+    const changedTo = statusFromChangeNote(message);
     return {
       num,
+      status: status || changedTo,
       message,
-      raw: `Stage ${num} ${message}`.trim(),
+      isStatusChange: Boolean(changedTo),
+      raw: formatStageComment({ num, status: status || changedTo, message }),
     };
   });
 };
 
-export const appendStageComment = (existing, note) => {
-  const message = String(note || '')
+export const mapStagesToStatus = (items = [], currentStatus) => {
+  let cursor = '';
+  const tagged = items.map((item) => {
+    const explicit = parsedPipelineStatus(item.status) || statusFromChangeNote(item.message);
+    if (explicit) cursor = explicit;
+    return {
+      ...item,
+      status: explicit || cursor,
+      isStatusChange: Boolean(statusFromChangeNote(item.message)),
+    };
+  });
+  const hasMapped = tagged.some((item) => item.status);
+  const fallback = hasMapped ? 'New' : normalizeStatus(currentStatus) || 'New';
+  return tagged.map((item) => ({
+    ...item,
+    status: item.status || fallback,
+    raw: formatStageComment({ num: item.num, status: item.status || fallback, message: item.message }),
+  }));
+};
+
+export const groupStageHistory = (comments, currentStatus) => {
+  const tagged = mapStagesToStatus(parseStageComments(comments), currentStatus);
+  const byCategory = Object.fromEntries(HISTORY_CATEGORIES.map((label) => [label, []]));
+  tagged.forEach((item) => {
+    const category = categoryForStatus(item.status);
+    const bucket = byCategory[category];
+    let statusGroup = bucket.find((entry) => entry.status === item.status);
+    if (!statusGroup) {
+      statusGroup = { status: item.status, stages: [] };
+      bucket.push(statusGroup);
+    }
+    statusGroup.stages.push(item);
+  });
+
+  return HISTORY_CATEGORIES.map((label) => ({
+    label,
+    statuses: byCategory[label],
+  }));
+};
+
+export const appendStageComment = (existing, note, status) => {
+  let message = String(note || '')
     .replace(/^Stage\s*\d+\s*/i, '')
     .trim();
   if (!message) return String(existing || '');
-  const items = parseStageComments(existing);
+  const prefixed = message.match(/^\(([^)]+)\)\s*(.*)$/);
+  let taggedStatus = '';
+  if (prefixed && parsedPipelineStatus(prefixed[1])) {
+    taggedStatus = parsedPipelineStatus(prefixed[1]);
+    message = prefixed[2].trim();
+  }
+  const label =
+    parsedPipelineStatus(status) || taggedStatus || statusFromChangeNote(message) || '';
+  const items = mapStagesToStatus(parseStageComments(existing), label);
   const nextNum = items.reduce((max, item) => Math.max(max, Number(item.num) || 0), 0) + 1;
-  const next = `Stage ${nextNum} ${message}`;
+  const next = formatStageComment({
+    num: nextNum,
+    status: label || items[items.length - 1]?.status,
+    message,
+  });
   const current = items.map((item) => item.raw).join('\n');
   return `${current ? `${current}\n` : ''}${next}\n`;
 };
 
 export const removeStageComment = (existing, num) => {
-  const remaining = parseStageComments(existing).filter((item) => Number(item.num) !== Number(num));
+  const remaining = mapStagesToStatus(parseStageComments(existing)).filter(
+    (item) => Number(item.num) !== Number(num)
+  );
   if (!remaining.length) return '';
-  return `${remaining.map((item, index) => `Stage ${index + 1} ${item.message}`.trim()).join('\n')}\n`;
+  return `${remaining
+    .map((item, index) => formatStageComment({ ...item, num: index + 1 }))
+    .join('\n')}\n`;
 };
 
 export const leadKey = (lead) => `${lead._sheet || ''}#${lead._row || lead['Sl No']}`;
+
+export const leadExecutiveName = (lead) => String(lead?._sheet || '').trim();
 
 export const trainingLeadId = (lead) => `${lead._sheet || ''}#${lead['Sl No']}`;
 

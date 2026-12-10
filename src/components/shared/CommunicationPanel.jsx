@@ -1,11 +1,19 @@
 import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import { INTERACTION_CHANNELS, appendStageComment, formatDateTime, parseStageComments } from '../../utils/constants';
 
 export default function CommunicationPanel() {
   const { user } = useAuth();
-  const { leads, messages, addMessage, updateLead } = useCrmStore();
+  const { leads, messages, addMessage, updateLead } = useCrmStore(
+    useShallow((state) => ({
+      leads: state.leads,
+      messages: state.messages,
+      addMessage: state.addMessage,
+      updateLead: state.updateLead,
+    }))
+  );
   const [leadKey, setLeadKey] = useState('');
   const [staff, setStaff] = useState('All');
   const [channel, setChannel] = useState('Comment');
@@ -22,7 +30,7 @@ export default function CommunicationPanel() {
         Timestamp: lead.Date || '',
         'Sheet Name': lead._sheet,
         'Client Name': lead['Customer Name'],
-        Executive: lead.Executive || '',
+        Executive: lead._sheet || lead.Executive || '',
         Channel: 'Lead comment',
         Notes: item.message || item.raw,
         _kind: 'lead-comment',
@@ -41,7 +49,8 @@ export default function CommunicationPanel() {
     () =>
       [
         ...new Set(
-          [...messages, ...leads].map((item) => String(item.Executive || '').trim()).filter(Boolean)
+          [...messages.map((item) => String(item.Executive || '').trim()), ...leads.map((lead) => String(lead._sheet || '').trim())]
+            .filter(Boolean)
         ),
       ].sort((a, b) => a.localeCompare(b)),
     [messages, leads]
@@ -65,7 +74,7 @@ export default function CommunicationPanel() {
         'Scheduled Date': selected['Scheduled Date'] || '',
       });
       await updateLead(selected, {
-        Comments: appendStageComment(selected.Comments, `${channel}: ${notes.trim()}`),
+        Comments: appendStageComment(selected.Comments, `${channel}: ${notes.trim()}`, selected.Status),
       });
       setNotes('');
     } catch (err) {

@@ -4,7 +4,7 @@ import { CLOSE_OUTCOMES, COMPLETED_STATUS, isCompletedStatus } from '../../utils
 import Modal from '../shared/Modal';
 
 export default function SalesCloseModal({ lead, onClose }) {
-  const { closeLead } = useCrmStore();
+  const closeLead = useCrmStore((state) => state.closeLead);
   const [outcome, setOutcome] = useState(COMPLETED_STATUS);
   const [comment, setComment] = useState('');
   const [passToTraining, setPassToTraining] = useState(true);

@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
+import useNow from '../../hooks/useNow';
 import {
   PIPELINE_STATUSES,
   STATUS_OPT_GROUPS,
+  VISIBLE_PIPELINE_STATUSES,
   formatScheduleRelative,
   getCallScheduleState,
   getLeadScheduleAt,
@@ -39,12 +41,14 @@ const badge = {
 
 export default function CallScheduleSidebar({
   leads,
-  now,
+  now: nowProp,
   onSelect,
   onCompleteCall,
   onChangeStatus,
   canEdit = false,
 }) {
+  const tick = useNow(30000);
+  const now = nowProp || tick;
   const grouped = useMemo(() => {
     const next = { overdue: [], soon: [], upcoming: [] };
     leads.forEach((lead) => {
@@ -120,7 +124,7 @@ export default function CallScheduleSidebar({
                       value={lead.Status || 'New'}
                       onChange={(event) => onChangeStatus?.(lead, event.target.value)}
                     >
-                      {PIPELINE_STATUSES.includes(lead.Status || 'New') ? null : (
+                      {VISIBLE_PIPELINE_STATUSES.includes(lead.Status || 'New') ? null : (
                         <option value={lead.Status}>{lead.Status}</option>
                       )}
                       {STATUS_OPT_GROUPS.map((group) => (

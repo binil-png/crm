@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import {
@@ -24,7 +25,15 @@ const emptySlot = (type, clientName) => ({
 
 export default function ScheduleSessionModal({ client, onClose }) {
   const { user } = useAuth();
-  const { scheduleSessions, clients, leads, sessions, users } = useCrmStore();
+  const { scheduleSessions, clients, leads, sessions, users } = useCrmStore(
+    useShallow((state) => ({
+      scheduleSessions: state.scheduleSessions,
+      clients: state.clients,
+      leads: state.leads,
+      sessions: state.sessions,
+      users: state.users,
+    }))
+  );
   const team = useMemo(
     () =>
       listTrainingTeam({

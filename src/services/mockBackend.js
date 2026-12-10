@@ -408,17 +408,26 @@ export const mockGetLeads = async () => {
   const db = readDb();
   const sheets = await mockGetLeadSheets();
   return sheets.flatMap((name) =>
-    rowsToObjects(db[name], LEAD_HEADERS).map((lead) => ({ ...lead, _sheet: name }))
+    rowsToObjects(db[name], LEAD_HEADERS).map((lead) => ({
+      ...lead,
+      _sheet: name,
+      Executive: String(lead.Executive || '').trim() || name,
+    }))
   );
 };
 
 export const mockAddLead = async (lead) => {
   const db = readDb();
-  const sheetName = lead._sheet || String(lead.Executive || 'ANWAR').trim().toUpperCase();
+  const sheetName = String(lead._sheet || lead.Executive || 'ANWAR').trim();
   db[sheetName] = db[sheetName] || [LEAD_HEADERS];
   const existing = rowsToObjects(db[sheetName], LEAD_HEADERS);
   const nextNo = existing.reduce((max, row) => Math.max(max, Number(row['Sl No']) || 0), 0) + 1;
-  const payload = { ...lead, 'Sl No': lead['Sl No'] || String(nextNo), _sheet: sheetName };
+  const payload = {
+    ...lead,
+    'Sl No': lead['Sl No'] || String(nextNo),
+    _sheet: sheetName,
+    Executive: String(lead.Executive || '').trim() || sheetName,
+  };
   db[sheetName].push(objectToRow(payload, LEAD_HEADERS));
   writeDb(db);
   return { ...payload, _row: db[sheetName].length };

@@ -7,8 +7,9 @@ import { remindDueCalls, remindTrainingHandoffs } from '../../services/notificat
 
 export default function NotificationWatcher() {
   const { role } = useAuth();
-  const { leads, clients } = useCrmStore();
-  const now = useNow(15000);
+  const leads = useCrmStore((state) => state.leads);
+  const clients = useCrmStore((state) => state.clients);
+  const now = useNow(30000);
 
   useEffect(() => {
     if (role === ROLES.SALES || role === ROLES.CONFIG) remindDueCalls(leads, now);

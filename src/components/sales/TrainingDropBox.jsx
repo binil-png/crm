@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { GraduationCap, GripVertical } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useCrmStore } from '../../store/crmStore';
 import DropLoadingOverlay from '../shared/DropLoadingOverlay';
 import {
@@ -27,7 +28,13 @@ const readPayload = (event) => {
 };
 
 export default function TrainingDropBox({ leads, onBusyChange }) {
-  const { clients, sessions, passToTraining } = useCrmStore();
+  const { clients, sessions, passToTraining } = useCrmStore(
+    useShallow((state) => ({
+      clients: state.clients,
+      sessions: state.sessions,
+      passToTraining: state.passToTraining,
+    }))
+  );
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -137,7 +144,7 @@ export default function TrainingDropBox({ leads, onBusyChange }) {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{lead['Customer Name']}</p>
                     <p className="truncate text-xs text-slate-500">
-                      {lead._sheet} #{lead['Sl No']} · {lead.Executive || 'Sales'}
+                      {lead._sheet} #{lead['Sl No']}
                     </p>
                   </div>
                   <button

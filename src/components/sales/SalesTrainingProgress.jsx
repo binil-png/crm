@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { isDemoMode } from '../../services/googleApi';
 import { useCrmStore } from '../../store/crmStore';
@@ -7,6 +8,7 @@ import {
   WORK_TYPES,
   clientWorkType,
   findLeadForClient,
+  leadExecutiveName,
   formatDate,
   formatDdMmYyyyHm,
   isCancelledSession,
@@ -27,8 +29,15 @@ const PROGRESS_GROUPS = [
 ];
 
 export default function SalesTrainingProgress({ compact = false, ribbon = false }) {
-  const { user, privileges } = useAuth();
-  const { clients, leads, sessions, users } = useCrmStore();
+  const { user, privileges, directory } = useAuth();
+  const { clients, leads, sessions, users } = useCrmStore(
+    useShallow((state) => ({
+      clients: state.clients,
+      leads: state.leads,
+      sessions: state.sessions,
+      users: state.users,
+    }))
+  );
   const [status, setStatus] = useState('All');
   const [workType, setWorkType] = useState('All');
   const [trainer, setTrainer] = useState(ALL_TRAINERS);
@@ -38,14 +47,15 @@ export default function SalesTrainingProgress({ compact = false, ribbon = false 
     const rows = clients.filter((client) => {
       if (privileges.admin || privileges.teamLead || isDemoMode()) return true;
       const lead = findLeadForClient(leads, client);
-      const owner = String(lead?.Executive || '').trim().toLowerCase();
+      const owner = leadExecutiveName(lead).toLowerCase();
       const me = String(user?.name || '').trim().toLowerCase();
+      const mySheet = String(directory?.sheetName || '').trim().toLowerCase();
       const email = String(user?.email || '').trim().toLowerCase();
       if (!owner) return true;
-      return owner === me || owner === email;
+      return owner === me || owner === mySheet || owner === email;
     });
     return rows.sort((a, b) => String(a.Client_Name || '').localeCompare(String(b.Client_Name || '')));
-  }, [clients, leads, privileges.admin, privileges.teamLead, user?.email, user?.name]);
+  }, [clients, leads, privileges.admin, privileges.teamLead, directory?.sheetName, user?.email, user?.name]);
 
   const team = useMemo(
     () => listTrainingTeam({ clients, sessions, users, extra: [user?.email], currentEmail: user?.email }),
@@ -64,7 +74,7 @@ export default function SalesTrainingProgress({ compact = false, ribbon = false 
           status: itemStatus,
           title: meta?.title || itemStatus,
           workType: clientWorkType(client),
-          executive: String(lead?.Executive || '').trim(),
+          executive: leadExecutiveName(lead),
           trainer: String(client.Assigned_Trainer || '').trim(),
           cancelledSessions: sessions.filter(
             (session) => session.Client_ID === client.Client_ID && isCancelledSession(session)

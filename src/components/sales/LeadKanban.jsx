@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, GripVertical, PanelRight, Plus } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
-import useNow from '../../hooks/useNow';
 import {
   LEAD_HEADERS,
   LEAD_SOURCES,
@@ -12,6 +12,7 @@ import {
   SPECIALIZATIONS,
   STATUS_GROUPS,
   STATUS_OPT_GROUPS,
+  VISIBLE_PIPELINE_STATUSES,
   appendStageComment,
   findClientForLead,
   formatDate,
@@ -22,11 +23,15 @@ import {
   getLeadScheduleAt,
   isCompletedLead,
   leadKey,
+  mapStagesToStatus,
   normalizeTrainingStatus,
   normalizeUserType,
   parseSheetDate,
   parseStageComments,
   pipelineColor,
+  statusFilterBucket,
+  statusInList,
+  statusesMatch,
   setCompletedLeadDrag,
 } from '../../utils/constants';
 import LeadModal from './LeadModal';
@@ -59,8 +64,35 @@ const SALES_TABLE_HEADERS = [
 
 export default function LeadKanban() {
   const { user, privileges, directory } = useAuth();
-  const { leads, leadSheets, createLead, clients, updateLead, scheduleCall, completeCall, users } = useCrmStore();
-  const now = useNow(15000);
+  const {
+    leads,
+    leadSheets,
+    createLead,
+    clients,
+    updateLead,
+    scheduleCall,
+    completeCall,
+    users,
+    loadLeadsFromSheet,
+    loadLeadSheetNames,
+    refreshAll,
+    leadCountsBySheet,
+  } = useCrmStore(
+    useShallow((state) => ({
+      leads: state.leads,
+      leadSheets: state.leadSheets,
+      createLead: state.createLead,
+      clients: state.clients,
+      updateLead: state.updateLead,
+      scheduleCall: state.scheduleCall,
+      completeCall: state.completeCall,
+      users: state.users,
+      loadLeadsFromSheet: state.loadLeadsFromSheet,
+      loadLeadSheetNames: state.loadLeadSheetNames,
+      refreshAll: state.refreshAll,
+      leadCountsBySheet: state.leadCountsBySheet,
+    }))
+  );
   const [group, setGroup] = useState('All');
   const [status, setStatus] = useState('All');
   const [sheet, setSheet] = useState('All');
@@ -78,7 +110,9 @@ export default function LeadKanban() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState('calls');
   const [dropBusy, setDropBusy] = useState(false);
+  const [sheetBusy, setSheetBusy] = useState(false);
   const skipRowClick = useRef(false);
+  const previousSheet = useRef(sheet);
 
   const sheetOptions = useMemo(() => {
     const names = [];
@@ -100,50 +134,101 @@ export default function LeadKanban() {
     defaultedSheet.current = true;
   }, [mySheet, sheetOptions, privileges.leadOrAdmin]);
 
+  useEffect(() => {
+    if (leadSheets.length) return;
+    loadLeadSheetNames().catch(() => {});
+  }, [leadSheets.length, loadLeadSheetNames]);
+
+  useEffect(() => {
+    const previous = previousSheet.current;
+    previousSheet.current = sheet;
+    let cancelled = false;
+    setTableError('');
+    if (!sheet || sheet === 'All') {
+      if (previous && previous !== 'All') {
+        setSheetBusy(true);
+        refreshAll({ silent: true, force: true })
+          .catch((err) => {
+            if (!cancelled) setTableError(err.message || 'Could not load executives.');
+          })
+          .finally(() => {
+            if (!cancelled) setSheetBusy(false);
+          });
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+    setSheetBusy(true);
+    loadLeadsFromSheet(sheet)
+      .catch((err) => {
+        if (!cancelled) setTableError(err.message || 'Could not load that executive tab.');
+      })
+      .finally(() => {
+        if (!cancelled) setSheetBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sheet, loadLeadsFromSheet, refreshAll]);
+
   const latestLead = (lead) => leads.find((item) => leadKey(item) === leadKey(lead)) || lead;
 
-  const openLead = (lead) => {
+  const openLead = useCallback((lead) => {
     setCommentsLead(null);
     setSelected(lead);
-  };
+  }, []);
 
-  const openComments = (event, lead) => {
+  const openComments = useCallback((event, lead) => {
     event.stopPropagation();
     setSelected(null);
     setCommentsLead(lead);
-  };
+  }, []);
 
-  const markCallDone = async (lead) => {
-    if (!privileges.canEditLead) return;
-    skipRowClick.current = true;
-    setTableError('');
-    try {
-      const saved = await completeCall(lead);
-      setSelected((current) => (current && leadKey(current) === leadKey(saved) ? saved : current));
-    } catch (err) {
-      setTableError(err.message || 'Could not update the call.');
-    }
-  };
+  const markCallDone = useCallback(
+    async (lead) => {
+      if (!privileges.canEditLead) return;
+      skipRowClick.current = true;
+      setTableError('');
+      try {
+        const saved = await completeCall(lead);
+        setSelected((current) => (current && leadKey(current) === leadKey(saved) ? saved : current));
+      } catch (err) {
+        setTableError(err.message || 'Could not update the call.');
+      }
+    },
+    [completeCall, privileges.canEditLead]
+  );
 
-  const changeStatus = async (lead, nextStatus) => {
-    if (!privileges.canEditLead) return;
-    if (!nextStatus || nextStatus === lead.Status) return;
+  const changeStatus = useCallback(
+    async (lead, nextStatus) => {
+      if (!privileges.canEditLead) return;
+      if (!nextStatus || nextStatus === lead.Status) return;
+      skipRowClick.current = true;
+      setStatusBusy(leadKey(lead));
+      setTableError('');
+      try {
+        const saved = await updateLead(lead, {
+          Status: nextStatus,
+          Comments: appendStageComment(lead.Comments, `Status changed to ${nextStatus}`, nextStatus),
+        });
+        setSelected((current) => (current && leadKey(current) === leadKey(saved) ? saved : current));
+        setCommentsLead((current) => (current && leadKey(current) === leadKey(saved) ? saved : current));
+      } catch (err) {
+        setTableError(err.message || 'Could not update status.');
+      } finally {
+        setStatusBusy('');
+      }
+    },
+    [privileges.canEditLead, updateLead]
+  );
+
+  const handlePassDrag = useCallback((event, lead) => {
     skipRowClick.current = true;
-    setStatusBusy(leadKey(lead));
-    setTableError('');
-    try {
-      const saved = await updateLead(lead, {
-        Status: nextStatus,
-        Comments: appendStageComment(lead.Comments, `Status changed to ${nextStatus}`),
-      });
-      setSelected((current) => (current && leadKey(current) === leadKey(saved) ? saved : current));
-      setCommentsLead((current) => (current && leadKey(current) === leadKey(saved) ? saved : current));
-    } catch (err) {
-      setTableError(err.message || 'Could not update status.');
-    } finally {
-      setStatusBusy('');
-    }
-  };
+    setCompletedLeadDrag(event, lead);
+    setDrawerTab('training');
+    setDrawerOpen(true);
+  }, []);
 
   const executives = useMemo(() => {
     const names = new Set();
@@ -164,17 +249,64 @@ export default function LeadKanban() {
     [leads]
   );
 
+  const sheetCountLookup = useMemo(() => {
+    const map = new Map();
+    Object.entries(leadCountsBySheet || {}).forEach(([key, value]) => {
+      map.set(key.toLowerCase(), value);
+    });
+    return map;
+  }, [leadCountsBySheet]);
+
+  const executiveTotal = useMemo(
+    () => Object.values(leadCountsBySheet || {}).reduce((sum, value) => sum + Number(value || 0), 0) || leads.length,
+    [leadCountsBySheet, leads.length]
+  );
+
+  const countForSheet = (name) => {
+    if (name === 'All') return executiveTotal;
+    const wanted = String(name || '').trim().toLowerCase();
+    if (sheetCountLookup.has(wanted)) return sheetCountLookup.get(wanted);
+    return leads.filter((lead) => String(lead._sheet || '').trim().toLowerCase() === wanted).length;
+  };
+
+  const filterStats = useMemo(() => {
+    const statusMap = {};
+    const sourceMap = {};
+    const groupMap = { All: leads.length, 'To Qualify': 0, Qualified: 0, Other: 0 };
+    leads.forEach((lead) => {
+      const bucket = statusFilterBucket(lead.Status);
+      if (bucket) statusMap[bucket] = (statusMap[bucket] || 0) + 1;
+      const sourceValue = String(lead.Source || '').trim();
+      if (sourceValue) sourceMap[sourceValue] = (sourceMap[sourceValue] || 0) + 1;
+      const groupStatuses = STATUS_GROUPS;
+      if (groupStatuses['To Qualify']?.includes(bucket) || statusInList(lead.Status, groupStatuses['To Qualify'])) {
+        groupMap['To Qualify'] += 1;
+      } else if (groupStatuses.Qualified?.includes(bucket) || statusInList(lead.Status, groupStatuses.Qualified)) {
+        groupMap.Qualified += 1;
+      } else if (groupStatuses.Other?.includes(bucket) || statusInList(lead.Status, groupStatuses.Other)) {
+        groupMap.Other += 1;
+      }
+    });
+    return { statusMap, sourceMap, groupMap };
+  }, [leads]);
+
+  const statusCounts = filterStats.statusMap;
+  const sourceCounts = filterStats.sourceMap;
+  const groupCounts = filterStats.groupMap;
+
   const visible = useMemo(() => {
     const groupStatuses = STATUS_GROUPS[group] || PIPELINE_STATUSES;
     const needle = query.trim().toLowerCase();
     return leads
       .filter((lead) => {
-        if (sheet !== 'All' && lead._sheet !== sheet) return false;
-        if (status !== 'All' && lead.Status !== status) return false;
-        if (group !== 'All' && !groupStatuses.includes(lead.Status)) return false;
+        const bucket = statusFilterBucket(lead.Status);
+        if (status !== 'All' && bucket !== status && !statusesMatch(status, lead.Status)) return false;
+        if (status === 'All' && group !== 'All' && !groupStatuses.includes(bucket) && !statusInList(lead.Status, groupStatuses)) {
+          return false;
+        }
         if (source !== 'All' && lead.Source !== source) return false;
         if (!needle) return true;
-        return [lead['Customer Name'], lead['Email ID'], lead['Contact Number'], lead.Comments, lead.Executive]
+        return [lead['Customer Name'], lead['Email ID'], lead['Contact Number'], lead.Comments, lead._sheet, lead.Executive]
           .join(' ')
           .toLowerCase()
           .includes(needle);
@@ -187,14 +319,14 @@ export default function LeadKanban() {
         const rightRow = Number(right._row) || Number(right['Sl No']) || 0;
         return rightRow - leftRow;
       });
-  }, [leads, group, status, sheet, source, query]);
+  }, [leads, group, status, source, query]);
 
   const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const rows = visible.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
   const overdueCount = useMemo(
-    () => leads.filter((lead) => getCallScheduleState(lead, now) === 'overdue').length,
-    [leads, now]
+    () => leads.filter((lead) => getCallScheduleState(lead, new Date()) === 'overdue').length,
+    [leads]
   );
   const readyToPassCount = useMemo(
     () =>
@@ -240,7 +372,7 @@ export default function LeadKanban() {
             }}
             className={`rounded px-3 py-1 text-sm ${group === key ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white'}`}
           >
-            {key}
+            {key} ({groupCounts[key] ?? 0})
           </button>
         ))}
       </div>
@@ -263,14 +395,17 @@ export default function LeadKanban() {
           <select
             className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
             value={sheet}
+            disabled={sheetBusy}
             onChange={(e) => {
               setSheet(e.target.value);
               setPage(0);
             }}
           >
-            <option value="All">All executives</option>
+            <option value="All">All executives ({countForSheet('All')})</option>
             {sheetOptions.map((name) => (
-              <option key={name}>{name}</option>
+              <option key={name} value={name}>
+                {name} ({countForSheet(name)})
+              </option>
             ))}
           </select>
         </label>
@@ -281,14 +416,17 @@ export default function LeadKanban() {
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
+              setGroup('All');
               setPage(0);
             }}
           >
-            <option value="All">All statuses</option>
+            <option value="All">All statuses ({leads.length})</option>
             {STATUS_OPT_GROUPS.map((group) => (
-              <optgroup key={group.label} label={group.label}>
+              <optgroup key={group.label} label={`${group.label} (${groupCounts[group.label] ?? 0})`}>
                 {group.statuses.map((item) => (
-                  <option key={item}>{item}</option>
+                  <option key={item} value={item}>
+                    {item} ({statusCounts[item] || 0})
+                  </option>
                 ))}
               </optgroup>
             ))}
@@ -304,9 +442,11 @@ export default function LeadKanban() {
               setPage(0);
             }}
           >
-            <option value="All">All sources</option>
+            <option value="All">All sources ({leads.length})</option>
             {sources.map((item) => (
-              <option key={item}>{item}</option>
+              <option key={item} value={item}>
+                {item} ({sourceCounts[item] || 0})
+              </option>
             ))}
           </select>
         </label>
@@ -333,79 +473,22 @@ export default function LeadKanban() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((lead) => {
-              const comments = parseStageComments(lead.Comments);
-              const stages = comments.length ? comments : [{ raw: '—', num: 0, message: '' }];
-              const span = stages.length;
-              const trainingClient = findClientForLead(clients, lead);
-              const canPass = privileges.canPassToTraining && isCompletedLead(lead) && !trainingClient;
-              return stages.map((comment, index) => (
-                <tr
-                  key={`${leadKey(lead)}-${comment.num || index}`}
-                  className={`hover:bg-slate-50 ${canPass ? 'bg-emerald-50/60' : 'cursor-pointer'}`}
-                  onClick={() => {
-                    if (skipRowClick.current) {
-                      skipRowClick.current = false;
-                      return;
-                    }
-                    openLead(lead);
-                  }}
-                >
-                  {index === 0
-                    ? SALES_TABLE_HEADERS.map((header) =>
-                        header === 'Comments' ? (
-                          <CommentCell
-                            key={`${leadKey(lead)}-c-${index}`}
-                            comment={comment}
-                            onOpen={(event) => openComments(event, lead)}
-                            canPass={canPass}
-                            onPassDrag={(event) => {
-                              skipRowClick.current = true;
-                              setCompletedLeadDrag(event, lead);
-                              setDrawerTab('training');
-                              setDrawerOpen(true);
-                            }}
-                          />
-                        ) : (
-                          <td
-                            key={header}
-                            rowSpan={span}
-                            className="whitespace-nowrap border border-slate-300 px-3 py-2.5 align-top"
-                          >
-                            {header === 'Sheet' ? (
-                              <span className="text-xs text-slate-500">{lead._sheet}</span>
-                            ) : header === 'Scheduled Date' ? (
-                              <ScheduleStamp
-                                lead={lead}
-                                now={now}
-                                canEdit={privileges.canEditLead}
-                                onComplete={markCallDone}
-                              />
-                            ) : header === 'Status' ? (
-                              <StatusSelect
-                                lead={lead}
-                                busy={statusBusy === leadKey(lead)}
-                                trainingClient={trainingClient}
-                                canPass={canPass}
-                                readOnly={!privileges.canEditLead}
-                                onChange={changeStatus}
-                              />
-                            ) : header === 'Contact Number' ? (
-                              <PhoneActions value={lead['Contact Number']} compact />
-                            ) : header === 'Date' ? (
-                              formatDate(lead.Date)
-                            ) : (
-                              String(lead[header] || '—')
-                            )}
-                          </td>
-                        )
-                      )
-                    : (
-                      <CommentCell comment={comment} onOpen={(event) => openComments(event, lead)} />
-                    )}
-                </tr>
-              ));
-            })}
+            {rows.map((lead) => (
+              <LeadTableLeadRows
+                key={leadKey(lead)}
+                lead={lead}
+                clients={clients}
+                canEditLead={privileges.canEditLead}
+                canPassToTraining={privileges.canPassToTraining}
+                busy={statusBusy === leadKey(lead)}
+                skipRowClick={skipRowClick}
+                onOpenLead={openLead}
+                onOpenComments={openComments}
+                onPassDrag={handlePassDrag}
+                onChangeStatus={changeStatus}
+                onCompleteCall={markCallDone}
+              />
+            ))}
             {rows.length === 0 ? (
               <tr>
                 <td className="border border-slate-300 px-3 py-6 text-slate-500" colSpan={SALES_TABLE_HEADERS.length}>
@@ -480,7 +563,6 @@ export default function LeadKanban() {
           {drawerView === 'calls' ? (
             <CallScheduleSidebar
               leads={leads}
-              now={now}
               onSelect={(lead) => {
                 setDrawerOpen(false);
                 openLead(lead);
@@ -539,12 +621,91 @@ export default function LeadKanban() {
       ) : null}
 
       {closing ? <SalesCloseModal lead={closing} onClose={() => setClosing(null)} /> : null}
-      <DropLoadingOverlay show={dropBusy} label="Passing to training…" />
+      <DropLoadingOverlay
+        show={dropBusy || sheetBusy}
+        label={sheetBusy ? `Loading ${sheet === 'All' ? 'executives' : sheet}…` : 'Passing to training…'}
+      />
     </section>
   );
 }
 
-function CommentCell({ comment, onOpen, canPass = false, onPassDrag }) {
+const LeadTableLeadRows = memo(function LeadTableLeadRows({
+  lead,
+  clients,
+  canEditLead,
+  canPassToTraining,
+  busy,
+  skipRowClick,
+  onOpenLead,
+  onOpenComments,
+  onPassDrag,
+  onChangeStatus,
+  onCompleteCall,
+}) {
+  const comments = mapStagesToStatus(parseStageComments(lead.Comments), lead.Status);
+  const stages = comments.length ? comments : [{ raw: '—', num: 0, message: '' }];
+  const span = stages.length;
+  const trainingClient = findClientForLead(clients, lead);
+  const canPass = canPassToTraining && isCompletedLead(lead) && !trainingClient;
+  return stages.map((comment, index) => (
+    <tr
+      key={`${leadKey(lead)}-${comment.num || index}`}
+      className={`hover:bg-slate-50 ${canPass ? 'bg-emerald-50/60' : 'cursor-pointer'}`}
+      onClick={() => {
+        if (skipRowClick.current) {
+          skipRowClick.current = false;
+          return;
+        }
+        onOpenLead(lead);
+      }}
+    >
+      {index === 0
+        ? SALES_TABLE_HEADERS.map((header) =>
+            header === 'Comments' ? (
+              <CommentCell
+                key={`${leadKey(lead)}-c-${index}`}
+                comment={comment}
+                onOpen={(event) => onOpenComments(event, lead)}
+                canPass={canPass}
+                onPassDrag={(event) => onPassDrag(event, lead)}
+              />
+            ) : (
+              <td
+                key={header}
+                rowSpan={span}
+                className="whitespace-nowrap border border-slate-300 px-3 py-2.5 align-top"
+              >
+                {header === 'Sheet' ? (
+                  <span className="text-xs text-slate-500">{lead._sheet}</span>
+                ) : header === 'Scheduled Date' ? (
+                  <ScheduleStamp lead={lead} canEdit={canEditLead} onComplete={onCompleteCall} />
+                ) : header === 'Status' ? (
+                  <StatusSelect
+                    lead={lead}
+                    busy={busy}
+                    trainingClient={trainingClient}
+                    canPass={canPass}
+                    readOnly={!canEditLead}
+                    onChange={onChangeStatus}
+                  />
+                ) : header === 'Contact Number' ? (
+                  <PhoneActions value={lead['Contact Number']} compact />
+                ) : header === 'Date' ? (
+                  formatDate(lead.Date)
+                ) : (
+                  String(lead[header] || '—')
+                )}
+              </td>
+            )
+          )
+        : (
+          <CommentCell comment={comment} onOpen={(event) => onOpenComments(event, lead)} />
+        )}
+    </tr>
+  ));
+});
+
+const CommentCell = memo(function CommentCell({ comment, onOpen, canPass = false, onPassDrag }) {
   return (
     <td
       className="min-w-[280px] max-w-[420px] cursor-pointer whitespace-pre-wrap border border-slate-300 px-2 py-2 align-top hover:bg-sky-50"
@@ -563,13 +724,20 @@ function CommentCell({ comment, onOpen, canPass = false, onPassDrag }) {
             <GripVertical size={16} />
           </span>
         ) : null}
-        <span className="min-w-0 flex-1">{comment.raw}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11px] font-medium text-slate-500">
+            Stage {comment.num}
+            {comment.status ? ` · ${comment.status}` : ''}
+            {comment.isStatusChange ? ' · Status change' : ''}
+          </span>
+          <span className="block">{comment.message || comment.raw}</span>
+        </span>
       </div>
     </td>
   );
-}
+});
 
-function StatusSelect({ lead, busy, trainingClient, canPass, readOnly, onChange }) {
+const StatusSelect = memo(function StatusSelect({ lead, busy, trainingClient, canPass, readOnly, onChange }) {
   const current = lead.Status || 'New';
   return (
     <div
@@ -583,7 +751,7 @@ function StatusSelect({ lead, busy, trainingClient, canPass, readOnly, onChange 
         value={current}
         onChange={(event) => onChange(lead, event.target.value)}
       >
-        {PIPELINE_STATUSES.includes(current) ? null : <option value={current}>{current}</option>}
+        {VISIBLE_PIPELINE_STATUSES.includes(current) ? null : <option value={current}>{current}</option>}
         {STATUS_OPT_GROUPS.map((group) => (
           <optgroup key={group.label} label={group.label}>
             {group.statuses.map((item) => (
@@ -604,9 +772,10 @@ function StatusSelect({ lead, busy, trainingClient, canPass, readOnly, onChange 
       ) : null}
     </div>
   );
-}
+});
 
-function ScheduleStamp({ lead, now, canEdit, onComplete }) {
+function ScheduleStamp({ lead, canEdit, onComplete }) {
+  const now = new Date();
   const at = getLeadScheduleAt(lead);
   const state = getCallScheduleState(lead, now);
   if (!lead['Scheduled Date']) return '—';
@@ -648,7 +817,7 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
     (preferred && leadSheets.includes(preferred) ? preferred : leadSheets[0]) || 'ANWAR';
   const [form, setForm] = useState({
     _sheet: defaultSheet,
-    Executive: executives[0] || user?.name || '',
+    Executive: defaultSheet,
     Date: formatDdMmYyyy(new Date()),
     'Customer Name': '',
     'Email ID': '',
@@ -661,7 +830,7 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
     City: '',
     Specialization: '',
     Region: 'Domestic',
-    Status: 'New',
+    Status: 'Enquiry (Not called)',
     Comments: '',
     'Scheduled Date': '',
     callMinutes: 30,
@@ -694,7 +863,10 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
           <select
             className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
             value={form._sheet}
-            onChange={(e) => setForm((prev) => ({ ...prev, _sheet: e.target.value }))}
+            onChange={(e) => {
+              const name = e.target.value;
+              setForm((prev) => ({ ...prev, _sheet: name, Executive: name }));
+            }}
           >
             {leadSheets.map((name) => (
               <option key={name}>{name}</option>

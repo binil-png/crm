@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import {
@@ -16,7 +17,13 @@ import { sendLeaveDecisionEmail } from '../../services/mailService';
 
 export default function WorkLogForm() {
   const { user, privileges } = useAuth();
-  const { worklogs, addWorklog, updateWorklog } = useCrmStore();
+  const { worklogs, addWorklog, updateWorklog } = useCrmStore(
+    useShallow((state) => ({
+      worklogs: state.worklogs,
+      addWorklog: state.addWorklog,
+      updateWorklog: state.updateWorklog,
+    }))
+  );
   const [entryType, setEntryType] = useState(ENTRY_TYPES.WORK);
   const [date, setDate] = useState(todayInput());
   const [summary, setSummary] = useState('');

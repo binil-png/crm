@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
 import {
@@ -20,7 +21,15 @@ import TrainerSelect, { ALL_TRAINERS } from './TrainerSelect';
 
 export default function SessionList({ clientId, compact = false }) {
   const { user, privileges } = useAuth();
-  const { sessions, clients, users, completeSession, updateSession } = useCrmStore();
+  const { sessions, clients, users, completeSession, updateSession } = useCrmStore(
+    useShallow((state) => ({
+      sessions: state.sessions,
+      clients: state.clients,
+      users: state.users,
+      completeSession: state.completeSession,
+      updateSession: state.updateSession,
+    }))
+  );
   const [cancelingId, setCancelingId] = useState('');
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState('');
