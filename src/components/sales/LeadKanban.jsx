@@ -42,6 +42,7 @@ import CallScheduleSidebar from './CallScheduleSidebar';
 import DemoScheduleSidebar from './DemoScheduleSidebar';
 import TrainingDropBox from './TrainingDropBox';
 import ScheduleDateTimeFields from './ScheduleDateTimeFields';
+import DatePickerField from '../shared/DatePickerField';
 import Modal from '../shared/Modal';
 import Drawer from '../shared/Drawer';
 import DropLoadingOverlay from '../shared/DropLoadingOverlay';
@@ -908,191 +909,178 @@ function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onC
   };
 
   return (
-    <Modal title="Add lead" onClose={onClose} wide>
-      <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
-        {error ? <p className="md:col-span-2 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
-        <label className="text-sm">
-          Executive
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form._sheet}
-            onChange={(e) => {
-              const name = e.target.value;
-              setForm((prev) => ({ ...prev, _sheet: name, Executive: name }));
-            }}
-          >
-            {leadSheets.map((name) => (
-              <option key={name}>{name}</option>
+    <Modal title="Add lead" onClose={onClose} screen>
+      <form
+        onSubmit={submit}
+        className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.7fr)]"
+      >
+        <section className="min-h-0 overflow-y-auto pr-1">
+          {error ? <p className="mb-3 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="block text-sm">
+              Executive
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form._sheet}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setForm((prev) => ({ ...prev, _sheet: name, Executive: name }));
+                }}
+              >
+                {leadSheets.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            </label>
+            <DatePickerField
+              label="Date"
+              value={form.Date}
+              onChange={(next) => setForm((prev) => ({ ...prev, Date: next }))}
+            />
+            {[
+              ['Customer Name', 'Customer Name'],
+              ['Executive', 'Attended Executive'],
+              ['Email ID', 'Email ID'],
+              ['Contact Number', 'Contact Number'],
+              ['Country', 'Country'],
+              ['State', 'State'],
+              ['City', 'City'],
+              ['Source(Remarks)', 'Source(Remarks)'],
+            ].map(([key, label]) => (
+              <label key={key} className="block text-sm">
+                {label}
+                <input
+                  className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                  value={form[key] || ''}
+                  onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
+                  required={key === 'Customer Name'}
+                />
+                {key === 'Contact Number' && form[key] ? (
+                  <div className="mt-1">
+                    <PhoneActions value={form[key]} showNumber={false} />
+                  </div>
+                ) : null}
+              </label>
             ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          Attended Executive
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Executive}
-            onChange={(e) => setForm((prev) => ({ ...prev, Executive: e.target.value }))}
-          />
-        </label>
-        <label className="text-sm md:col-span-2">
-          Customer Name
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form['Customer Name']}
-            onChange={(e) => setForm((prev) => ({ ...prev, 'Customer Name': e.target.value }))}
-            required
-          />
-        </label>
-        <label className="text-sm">
-          Email ID
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form['Email ID']}
-            onChange={(e) => setForm((prev) => ({ ...prev, 'Email ID': e.target.value }))}
-          />
-        </label>
-        <label className="text-sm">
-          Contact Number
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form['Contact Number']}
-            onChange={(e) => setForm((prev) => ({ ...prev, 'Contact Number': e.target.value }))}
-          />
-        </label>
-        <label className="text-sm">
-          Source
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Source}
-            onChange={(e) => setForm((prev) => ({ ...prev, Source: e.target.value }))}
-          >
-            {LEAD_SOURCES.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          Source(Remarks)
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form['Source(Remarks)']}
-            onChange={(e) => setForm((prev) => ({ ...prev, 'Source(Remarks)': e.target.value }))}
-          />
-        </label>
-        <label className="text-sm">
-          State
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.State}
-            onChange={(e) => setForm((prev) => ({ ...prev, State: e.target.value }))}
-          />
-        </label>
-        <label className="text-sm">
-          City
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.City}
-            onChange={(e) => setForm((prev) => ({ ...prev, City: e.target.value }))}
-          />
-        </label>
-        <label className="text-sm">
-          Specialization
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Specialization}
-            onChange={(e) => setForm((prev) => ({ ...prev, Specialization: e.target.value }))}
-          >
-            <option value=""></option>
-            {SPECIALIZATIONS.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          Language
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Language}
-            onChange={(e) => setForm((prev) => ({ ...prev, Language: e.target.value }))}
-          >
-            <option value=""></option>
-            {LANGUAGES.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          Region
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Region}
-            onChange={(e) => setForm((prev) => ({ ...prev, Region: e.target.value }))}
-          >
-            {REGIONS.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          Country
-          <input
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Country}
-            onChange={(e) => setForm((prev) => ({ ...prev, Country: e.target.value }))}
-          />
-        </label>
-        <label className="text-sm">
-          Status
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.Status}
-            onChange={(e) => setForm((prev) => ({ ...prev, Status: e.target.value }))}
-          >
-            {STATUS_OPT_GROUPS.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.statuses.map((item) => (
+            <label className="block text-sm">
+              Source
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Source || ''}
+                onChange={(e) => setForm((prev) => ({ ...prev, Source: e.target.value }))}
+              >
+                {LEAD_SOURCES.map((item) => (
                   <option key={item}>{item}</option>
                 ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          Call duration
-          <select
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            value={form.callMinutes}
-            onChange={(e) => setForm((prev) => ({ ...prev, callMinutes: Number(e.target.value) }))}
-          >
-            {[15, 30, 45, 60].map((item) => (
-              <option key={item} value={item}>
-                {item} min
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm md:col-span-2">
-          Comments
-          <textarea
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-            rows={3}
-            value={form.Comments}
-            onChange={(e) => setForm((prev) => ({ ...prev, Comments: e.target.value }))}
-            placeholder="Add an opening comment"
-          />
-        </label>
-        <div className="md:col-span-2 rounded border border-slate-200 p-3">
-          <p className="mb-2 text-sm font-medium">Schedule call</p>
-          <ScheduleDateTimeFields
-            value={form['Scheduled Date']}
-            onChange={(next) => setForm((prev) => ({ ...prev, 'Scheduled Date': next }))}
-            dateLabel="Call date"
-            timeLabel="Call time"
-          />
-        </div>
-        <button type="submit" disabled={busy} className="md:col-span-2 rounded bg-slate-900 px-4 py-2 text-white">
-          {busy ? 'Saving…' : 'Create lead'}
-        </button>
+              </select>
+            </label>
+            <label className="block text-sm">
+              Specialization
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Specialization}
+                onChange={(e) => setForm((prev) => ({ ...prev, Specialization: e.target.value }))}
+              >
+                <option value=""></option>
+                {SPECIALIZATIONS.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              Language
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Language}
+                onChange={(e) => setForm((prev) => ({ ...prev, Language: e.target.value }))}
+              >
+                <option value=""></option>
+                {LANGUAGES.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              Region
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Region || 'Domestic'}
+                onChange={(e) => setForm((prev) => ({ ...prev, Region: e.target.value }))}
+              >
+                {REGIONS.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm md:col-span-2">
+              Status
+              <select
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                value={form.Status}
+                onChange={(e) => setForm((prev) => ({ ...prev, Status: e.target.value }))}
+              >
+                {STATUS_OPT_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.statuses.map((item) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm md:col-span-2">
+              Comments
+              <textarea
+                className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                rows={3}
+                value={form.Comments}
+                onChange={(e) => setForm((prev) => ({ ...prev, Comments: e.target.value }))}
+                placeholder="Add an opening comment"
+              />
+            </label>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="submit" disabled={busy} className="rounded bg-slate-900 px-4 py-2 text-white">
+              {busy ? 'Saving…' : 'Save lead'}
+            </button>
+          </div>
+        </section>
+        <aside className="min-h-0 overflow-y-auto">
+          <div className="h-full space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Schedule</p>
+              <p className="text-xs text-slate-500">Call times and software demo (Google Meet).</p>
+            </div>
+            <div className="rounded border border-slate-200 bg-white p-3">
+              <p className="text-sm font-medium">Schedule a call</p>
+              <p className="text-xs text-slate-500">Saves the time on the lead and creates a calendar event.</p>
+              <div className="mt-2 grid gap-3 md:grid-cols-2">
+                <div className="md:col-span-2">
+                  <ScheduleDateTimeFields
+                    value={form['Scheduled Date']}
+                    onChange={(next) => setForm((prev) => ({ ...prev, 'Scheduled Date': next }))}
+                    dateLabel="Call date"
+                    timeLabel="Call time"
+                  />
+                </div>
+                <label className="text-sm">
+                  Duration
+                  <select
+                    className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                    value={form.callMinutes}
+                    onChange={(e) => setForm((prev) => ({ ...prev, callMinutes: Number(e.target.value) }))}
+                  >
+                    {[15, 30, 45, 60].map((item) => (
+                      <option key={item} value={item}>
+                        {item} min
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+        </aside>
       </form>
     </Modal>
   );
