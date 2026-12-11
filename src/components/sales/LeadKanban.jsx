@@ -45,6 +45,21 @@ import DropLoadingOverlay from '../shared/DropLoadingOverlay';
 import PhoneActions from './PhoneActions';
 
 const PAGE_SIZE = 50;
+const TABLE_TOP_STATUS_GROUPS = [
+  ['Enquiry', 'Enquiry (Not called)'],
+  ['Interested', 'Intrested'],
+  ['Fixed Demo', 'Demo fixed', 'Demo Fixed', 'Demo Scheduled'],
+  ['No Response'],
+];
+
+const tableTopRank = (lead) => {
+  const raw = lead?.Status;
+  const bucket = statusFilterBucket(raw);
+  const index = TABLE_TOP_STATUS_GROUPS.findIndex((group) =>
+    group.some((item) => statusesMatch(item, raw) || (bucket && statusesMatch(item, bucket)))
+  );
+  return index < 0 ? TABLE_TOP_STATUS_GROUPS.length : index;
+};
 const SALES_TABLE_HEADERS = [
   'Comments',
   'Customer Name',
@@ -312,6 +327,9 @@ export default function LeadKanban() {
           .includes(needle);
       })
       .sort((left, right) => {
+        const leftRank = tableTopRank(left);
+        const rightRank = tableTopRank(right);
+        if (leftRank !== rightRank) return leftRank - rightRank;
         const leftTime = parseSheetDate(left.Date)?.getTime() || 0;
         const rightTime = parseSheetDate(right.Date)?.getTime() || 0;
         if (rightTime !== leftTime) return rightTime - leftTime;
