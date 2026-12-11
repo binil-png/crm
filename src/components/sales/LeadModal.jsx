@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { History, Pencil } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import PhoneActions from './PhoneActions';
+import PhoneActions, { whatsappUrl } from './PhoneActions';
 import LeadHistoryTree from './LeadHistoryTree';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
-import { createCalendarEvent } from '../../services/calendarService';
 import { scheduleTimedPush } from '../../services/pushNotifications';
 import {
   LEAD_SOURCES,
@@ -16,6 +15,7 @@ import {
   STATUS_OPT_GROUPS,
   VISIBLE_PIPELINE_STATUSES,
   appendStageComment,
+  calendarOwnerForLead,
   categoryForStatus,
   findClientForLead,
   formatDdMmYyyyHm,
@@ -38,22 +38,28 @@ import ScheduleDateTimeFields from './ScheduleDateTimeFields';
 
 export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' }) {
   const { user, privileges } = useAuth();
-  const { updateLead, passToTraining, scheduleCall, completeCall, deleteLeadComment, clients } = useCrmStore(
-    useShallow((state) => ({
-      updateLead: state.updateLead,
-      passToTraining: state.passToTraining,
-      scheduleCall: state.scheduleCall,
-      completeCall: state.completeCall,
-      deleteLeadComment: state.deleteLeadComment,
-      clients: state.clients,
-    }))
-  );
+  const { updateLead, passToTraining, scheduleCall, scheduleSoftwareDemo, completeCall, deleteLeadComment, clients, users } =
+    useCrmStore(
+      useShallow((state) => ({
+        updateLead: state.updateLead,
+        passToTraining: state.passToTraining,
+        scheduleCall: state.scheduleCall,
+        scheduleSoftwareDemo: state.scheduleSoftwareDemo,
+        completeCall: state.completeCall,
+        deleteLeadComment: state.deleteLeadComment,
+        clients: state.clients,
+        users: state.users,
+      }))
+    );
   const commentsOnly = mode === 'comments';
   const [view, setView] = useState('history');
   const [form, setForm] = useState({ ...lead });
   const [stageNote, setStageNote] = useState('');
-  const [demoStart, setDemoStart] = useState(toLocalInput(lead['Scheduled Date']) || toLocalInput(new Date().toISOString()));
-  const [demoEnd, setDemoEnd] = useState(toLocalInput(new Date(Date.now() + 60 * 60 * 1000).toISOString()));
+  const [demoStart, setDemoStart] = useState(
+    toLocalInput(lead['Scheduled Date']) || toLocalInput(new Date(Date.now() + 60 * 60 * 1000).toISOString())
+  );
+  const [demoMinutes, setDemoMinutes] = useState(60);
+  const [demoResult, setDemoResult] = useState(null);
   const [callStart, setCallStart] = useState(
     toLocalInput(lead['Scheduled Date']) || toLocalInput(new Date(Date.now() + 30 * 60 * 1000).toISOString())
   );
@@ -92,6 +98,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
   const scheduleAt = getLeadScheduleAt(form);
   const scheduleState = getCallScheduleState(form, new Date());
   const showHistory = commentsOnly || view === 'history';
+  const demoOwner = calendarOwnerForLead(form, users, user?.email);
 
   const persist = async (next, note) => {
     const comments = note ? appendStageComment(next.Comments, note, next.Status) : next.Comments;
@@ -119,34 +126,60 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
     setError('');
     try {
       if (status === 'Demo Scheduled') {
-        if (!demoStart) {
-          setError('Set a scheduled date for the demo.');
-          setBusy(false);
-          return;
-        }
-        try {
-          await createCalendarEvent({
-            title: `Demo - ${form['Customer Name']}`,
-            start: fromLocalInput(demoStart),
-            end: fromLocalInput(demoEnd || demoStart),
-            attendees,
-            description: `Sales demo for ${form['Customer Name']}`,
-          });
-        } catch (calendarError) {
-          console.warn(calendarError);
-        }
-        scheduleTimedPush({
-          id: `demo-${lead._sheet}-${lead['Sl No']}`,
-          startAt: fromLocalInput(demoStart),
-          title: `Demo with ${form['Customer Name']}`,
-          body: `Sales demo at ${formatDdMmYyyyHm(demoStart)}`,
-          emails: [user?.email].filter(Boolean),
-        }).catch((error) => console.warn(error));
+        await runSoftwareDemo();
+        return;
       }
       const note = stageNote || `Status changed to ${status}`;
-      const scheduled = status === 'Demo Scheduled' ? formatDdMmYyyyHm(demoStart) : form['Scheduled Date'];
-      await persist({ ...form, Status: status, 'Scheduled Date': scheduled }, note);
+      await persist({ ...form, Status: status, 'Scheduled Date': form['Scheduled Date'] }, note);
       setStageNote('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const demoWhatsAppText = (meetLink, when, executiveName) => {
+    const lines = [`Hello ${form['Customer Name'] || 'there'},`, `Your software demo is scheduled for ${when}.`];
+    if (executiveName) lines.push(`Executive: ${executiveName}`);
+    if (meetLink) lines.push(`Google Meet: ${meetLink}`);
+    lines.push('Please join on time.');
+    return lines.join('\n');
+  };
+
+  const openDemoWhatsApp = (meetLink, when, executiveName) => {
+    const url = whatsappUrl(
+      form['Contact Number'],
+      demoWhatsAppText(meetLink, when, executiveName)
+    );
+    if (!url) return '';
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return url;
+  };
+
+  const runSoftwareDemo = async () => {
+    if (!demoStart) throw new Error('Set a date and time for the demo.');
+    const start = fromLocalInput(demoStart);
+    const end = new Date(new Date(start).getTime() + demoMinutes * 60 * 1000).toISOString();
+    const result = await scheduleSoftwareDemo(form, {
+      start,
+      end,
+      note: stageNote || `Software demo scheduled for ${formatDdMmYyyyHm(new Date(start))}`,
+    });
+    if (result.lead) setForm(result.lead);
+    setStageNote('');
+    const when = formatDdMmYyyyHm(new Date(start));
+    const chatUrl = openDemoWhatsApp(result.meetLink, when, result.calendarName);
+    setDemoResult({ ...result, when, chatUrl });
+    if (result.emailError) setError(result.emailError);
+    return result;
+  };
+
+  const bookDemo = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await runSoftwareDemo();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -223,7 +256,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
     <div ref={scheduleRef} className="h-full space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
       <div>
         <p className="text-sm font-semibold text-slate-800">Schedule</p>
-        <p className="text-xs text-slate-500">Call and demo times for this lead.</p>
+        <p className="text-xs text-slate-500">Call times and software demo (Google Meet).</p>
       </div>
       {scheduleState === 'overdue' ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-800">
@@ -301,33 +334,82 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
         ) : null}
       </div>
 
-      {isDemoStatus(form.Status) || form.Status === 'Demo Scheduled' ? (
-        <div className="rounded border border-slate-200 bg-white p-3">
-          <p className="text-sm font-medium">Demo schedule</p>
-          <div className="mt-2 grid gap-3 md:grid-cols-2">
-            <ScheduleDateTimeFields
-              value={demoStart}
-              onChange={setDemoStart}
-              dateLabel="Start date"
-              timeLabel="Start time"
-            />
-            <ScheduleDateTimeFields
-              value={demoEnd}
-              onChange={setDemoEnd}
-              dateLabel="End date"
-              timeLabel="End time"
-            />
-          </div>
-          <label className="mt-3 block text-sm">
-            Attendee emails
-            <input
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-              value={attendees}
-              onChange={(e) => setAttendees(e.target.value)}
-            />
-          </label>
+      <div className="rounded border border-indigo-200 bg-white p-3">
+        <p className="text-sm font-medium">Schedule software demo</p>
+        <p className="text-xs text-slate-500">
+          Creates a Google Meet on {demoOwner.name || demoOwner.email || 'this executive'}'s calendar
+          {demoOwner.calendarId ? ` (${demoOwner.calendarId})` : ''}.
+        </p>
+        <div className="mt-2">
+          <ScheduleDateTimeFields
+            value={demoStart}
+            onChange={setDemoStart}
+            dateLabel="Demo date"
+            timeLabel="Demo time"
+          />
         </div>
-      ) : null}
+        <label className="mt-3 block text-sm">
+          Duration
+          <select
+            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+            value={demoMinutes}
+            onChange={(e) => setDemoMinutes(Number(e.target.value))}
+          >
+            {[30, 45, 60, 90].map((item) => (
+              <option key={item} value={item}>
+                {item} min
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="mt-2 text-[11px] text-slate-500">
+          {String(form['Email ID'] || '').includes('@')
+            ? `Email invite will be sent to ${form['Email ID']}.`
+            : 'No client email on this lead, so no email will be sent.'}{' '}
+          {form['Contact Number']
+            ? `WhatsApp will open for ${form['Contact Number']}.`
+            : 'No phone number on this lead, so WhatsApp will not open.'}
+        </p>
+        {privileges.canEditLead ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={bookDemo}
+            className="mt-3 rounded bg-indigo-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+          >
+            {busy ? 'Scheduling demo…' : 'Schedule demo'}
+          </button>
+        ) : null}
+        {demoResult ? (
+          <div className="mt-3 space-y-1 rounded border border-indigo-100 bg-indigo-50 p-2 text-xs text-indigo-950">
+            <p>Demo saved for {demoResult.when}.</p>
+            {demoResult.meetLink ? (
+              <p>
+                Google Meet:{' '}
+                <a className="underline" href={demoResult.meetLink} target="_blank" rel="noreferrer">
+                  {demoResult.meetLink}
+                </a>
+              </p>
+            ) : (
+              <p>Meet link was not created. Check calendar access, then schedule again.</p>
+            )}
+            <p>
+              {demoResult.emailSent
+                ? 'Email sent to the client.'
+                : String(form['Email ID'] || '').includes('@')
+                  ? `Email was not sent.${demoResult.emailError ? ` ${demoResult.emailError}` : ''}`
+                  : 'No client email on file.'}
+            </p>
+            {demoResult.chatUrl ? (
+              <p>
+                <a className="font-medium underline" href={demoResult.chatUrl} target="_blank" rel="noreferrer">
+                  Open WhatsApp message
+                </a>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 

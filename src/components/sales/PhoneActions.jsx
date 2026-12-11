@@ -12,9 +12,13 @@ const whatsappNumber = (value) => {
   return digits;
 };
 
-export const whatsappUrl = (value) => {
+export const whatsappUrl = (value, text = '') => {
   const phone = whatsappNumber(value);
-  return phone ? `https://wa.me/${phone}` : '';
+  if (!phone) return '';
+  const message = String(text || '').trim();
+  return message
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/${phone}`;
 };
 
 function WhatsAppIcon({ size = 14 }) {

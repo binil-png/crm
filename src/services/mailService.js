@@ -117,6 +117,35 @@ export const sendTrainingSessionEmail = async ({
   });
 };
 
+export const sendSoftwareDemoEmail = async ({
+  to,
+  cc,
+  clientName,
+  start,
+  end,
+  executiveName,
+  meetLink,
+}) => {
+  const address = String(to || '').trim();
+  if (!address || !address.includes('@')) return null;
+  const lines = [
+    'A software demo has been scheduled.',
+    '',
+    `Client: ${clientName || '—'}`,
+    `When: ${formatEmailWhen24(start, end)}`,
+  ];
+  if (executiveName) lines.push(`Executive: ${executiveName}`);
+  lines.push('', `Google Meet: ${meetLink || 'The meeting link will be shared separately.'}`);
+  if (meetLink) lines.push('Join this link at the demo time.');
+  lines.push('', 'This message was sent from Pappyjoe CRM.');
+  return sendMail({
+    to: address,
+    cc,
+    subject: `Software demo scheduled${clientName ? ` · ${clientName}` : ''}`,
+    body: lines.join('\n'),
+  });
+};
+
 export const sendLeaveDecisionEmail = async ({ to, status, date, reason, reviewedBy }) => {
   const decision = String(status || '').trim();
   const lines = [

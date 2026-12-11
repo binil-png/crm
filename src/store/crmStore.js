@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import * as sheets from '../services/sheetsService';
 import { createCalendarEvent, createGoogleMeetLink, eventMeetLink, patchCalendarEvent } from '../services/calendarService';
-import { sendTrainingSessionEmail } from '../services/mailService';
+import { sendSoftwareDemoEmail, sendTrainingSessionEmail } from '../services/mailService';
 import { getSpreadsheetStamp } from '../services/driveService';
 import { cancelTimedPush, currentUserEmail, scheduleTimedPush } from '../services/pushNotifications';
 import { notifyCallScheduled, notifyPassedToTraining } from '../services/notifications';
@@ -10,6 +10,7 @@ import {
   createId,
   formatDdMmYyyy,
   calendarIdForEmail,
+  calendarOwnerForLead,
   formatDdMmYyyyHm,
   leadKey,
   listTrainingTeam,
@@ -263,6 +264,87 @@ export const useCrmStore = create((set, get) => ({
     }).catch((error) => console.warn(error));
     notifyCallScheduled(lead, startDate).catch((error) => console.warn(error));
     return get().updateLead(lead, { 'Scheduled Date': scheduled, Comments: comments });
+  },
+
+  scheduleSoftwareDemo: async (lead, { start, end, note } = {}) => {
+    const startDate = new Date(start);
+    if (Number.isNaN(startDate.getTime())) throw new Error('Set a date and time for the demo.');
+    const endDate = end ? new Date(end) : new Date(startDate.getTime() + 60 * 60 * 1000);
+    const owner = calendarOwnerForLead(lead, get().users, currentUserEmail());
+    const clientEmail = String(lead['Email ID'] || '').trim();
+    const hasClientEmail = clientEmail.includes('@');
+    const attendees = [hasClientEmail ? clientEmail : '', owner.email, currentUserEmail()]
+      .filter(Boolean)
+      .join(',');
+    const title = `Software demo - ${lead['Customer Name']}`;
+    let event;
+    try {
+      event = await createCalendarEvent({
+        title,
+        start: startDate,
+        end: endDate,
+        attendees,
+        attendeeNames: {
+          ...(hasClientEmail ? { [clientEmail.toLowerCase()]: lead['Customer Name'] } : {}),
+          [String(owner.email || '').toLowerCase()]: owner.name || 'Sales',
+        },
+        description: `Software demo for ${lead['Customer Name']}.`,
+        calendarId: owner.calendarId,
+      });
+    } catch (error) {
+      const detail = String(error.message || '').trim();
+      throw new Error(
+        `Could not add this demo to ${owner.name || owner.email || 'the executive'}'s Google Calendar (${owner.calendarId}). ${detail}`
+      );
+    }
+    let meetLink = eventMeetLink(event);
+    if (!meetLink) {
+      meetLink = await createGoogleMeetLink({ title, start: startDate, end: endDate });
+    }
+    const scheduled = formatDdMmYyyyHm(startDate);
+    const meetNote = meetLink ? ` Google Meet: ${meetLink}` : '';
+    const comments = appendStageComment(
+      lead.Comments,
+      note || `Software demo scheduled for ${scheduled}.${meetNote}`,
+      'Fixed Demo'
+    );
+    let emailSent = false;
+    let emailError = '';
+    if (hasClientEmail) {
+      try {
+        await sendSoftwareDemoEmail({
+          to: clientEmail,
+          cc: owner.email && owner.email.toLowerCase() !== clientEmail.toLowerCase() ? owner.email : '',
+          clientName: lead['Customer Name'],
+          start: startDate,
+          end: endDate,
+          executiveName: owner.name || owner.email,
+          meetLink,
+        });
+        emailSent = true;
+      } catch (error) {
+        emailError = error.message || 'Gmail could not send the demo invite.';
+      }
+    }
+    scheduleTimedPush({
+      id: `demo-${lead._sheet}-${lead['Sl No']}`,
+      startAt: startDate,
+      title: `Demo with ${lead['Customer Name']}`,
+      body: meetLink ? `Software demo · ${meetLink}` : `Software demo at ${scheduled}`,
+      emails: [owner.email, currentUserEmail()].filter(Boolean),
+    }).catch((error) => console.warn(error));
+    const saved = await get().updateLead(lead, {
+      Status: 'Fixed Demo',
+      'Scheduled Date': scheduled,
+      Comments: comments,
+    });
+    return {
+      lead: saved,
+      meetLink,
+      emailSent,
+      emailError,
+      calendarName: owner.name || owner.email,
+    };
   },
 
   completeCall: async (lead, { status, note } = {}) => {

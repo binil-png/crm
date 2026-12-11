@@ -408,6 +408,30 @@ export const calendarIdForEmail = (email, users = [], fallback = 'primary') => {
   return String(email || '').trim() || fallback;
 };
 
+export const calendarOwnerForLead = (lead, users = [], fallbackEmail = '') => {
+  const sheet = String(lead?._sheet || '').trim().toLowerCase();
+  const row = sheet
+    ? users.find(
+        (item) => String(item['Sheet Name'] || item.sheetName || '').trim().toLowerCase() === sheet
+      ) ||
+      users.find((item) => String(item.Username || '').trim().toLowerCase() === sheet)
+    : null;
+  if (row) {
+    const email = String(row.Email || '').trim();
+    return {
+      email,
+      name: String(row.Username || email).trim(),
+      calendarId: normalizeCalendarId(row['Calendar ID'], email),
+    };
+  }
+  const email = String(fallbackEmail || '').trim();
+  return {
+    email,
+    name: email,
+    calendarId: calendarIdForEmail(email, users),
+  };
+};
+
 export const sameEmail = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase() && Boolean(String(a || '').trim());
 
 export const listTrainingTeam = ({ clients = [], sessions = [], users = [], extra = [], currentEmail = '' } = {}) => {
