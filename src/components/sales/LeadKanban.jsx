@@ -20,7 +20,9 @@ import {
   formatDdMmYyyyHm,
   formatScheduleRelative,
   getCallScheduleState,
+  getDemoScheduleState,
   getLeadScheduleAt,
+  isBookedSoftwareDemo,
   isCompletedLead,
   leadKey,
   mapStagesToStatus,
@@ -37,6 +39,7 @@ import {
 import LeadModal from './LeadModal';
 import SalesCloseModal from './SalesCloseModal';
 import CallScheduleSidebar from './CallScheduleSidebar';
+import DemoScheduleSidebar from './DemoScheduleSidebar';
 import TrainingDropBox from './TrainingDropBox';
 import ScheduleDateTimeFields from './ScheduleDateTimeFields';
 import Modal from '../shared/Modal';
@@ -344,6 +347,14 @@ export default function LeadKanban() {
     () => leads.filter((lead) => getCallScheduleState(lead, new Date()) === 'overdue').length,
     [leads]
   );
+  const demoCount = useMemo(
+    () => leads.filter((lead) => isBookedSoftwareDemo(lead)).length,
+    [leads]
+  );
+  const demoOverdueCount = useMemo(
+    () => leads.filter((lead) => getDemoScheduleState(lead, new Date()) === 'overdue').length,
+    [leads]
+  );
   const readyToPassCount = useMemo(
     () =>
       privileges.canPassToTraining
@@ -351,7 +362,7 @@ export default function LeadKanban() {
         : 0,
     [leads, clients, privileges.canPassToTraining]
   );
-  const drawerView = privileges.canPassToTraining ? drawerTab : 'calls';
+  const drawerView = drawerTab === 'training' && !privileges.canPassToTraining ? 'calls' : drawerTab;
 
   return (
     <section className="relative w-full min-w-0">
@@ -542,13 +553,13 @@ export default function LeadKanban() {
       </div>
 
       <Drawer
-        title="Calls"
+        title="Schedule"
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         onOpen={() => setDrawerOpen(true)}
         wide
-        edgeLabel="Calls"
-        edgeBadge={overdueCount + readyToPassCount}
+        edgeLabel="Schedule"
+        edgeBadge={overdueCount + demoOverdueCount + readyToPassCount}
       >
         <div>
           <div className="mb-4 flex flex-wrap gap-2">
@@ -574,6 +585,16 @@ export default function LeadKanban() {
               Call schedule
               {overdueCount ? ` (${overdueCount})` : ''}
             </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('demos')}
+              className={`rounded px-3 py-1.5 text-sm ${
+                drawerView === 'demos' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white'
+              }`}
+            >
+              Scheduled demos
+              {demoCount ? ` (${demoCount})` : ''}
+            </button>
           </div>
           {drawerView === 'training' ? <TrainingDropBox leads={leads} onBusyChange={setDropBusy} /> : null}
           {drawerView === 'calls' ? (
@@ -586,6 +607,15 @@ export default function LeadKanban() {
               canEdit={privileges.canEditLead}
               onCompleteCall={markCallDone}
               onChangeStatus={changeStatus}
+            />
+          ) : null}
+          {drawerView === 'demos' ? (
+            <DemoScheduleSidebar
+              leads={leads}
+              onSelect={(lead) => {
+                setDrawerOpen(false);
+                openLead(lead);
+              }}
             />
           ) : null}
         </div>

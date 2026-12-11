@@ -698,8 +698,32 @@ export const isRecentCallForNotify = (lead, now = new Date()) => {
   return at.getTime() >= oldest;
 };
 
+export const isBookedSoftwareDemo = (lead) => {
+  if (!lead || isClosedStatus(lead.Status)) return false;
+  if (!getLeadScheduleAt(lead)) return false;
+  const status = normalizeStatus(lead.Status);
+  if (status === 'Fixed Demo' || status === 'Demo Scheduled') return true;
+  return /software demo scheduled/i.test(String(lead.Comments || ''));
+};
+
+export const getDemoMeetLink = (lead) => {
+  const text = String(lead?.Comments || '');
+  const match = text.match(/https:\/\/meet\.google\.com\/[^\s<>"']+/i);
+  return match ? match[0].replace(/[).,;]+$/g, '') : '';
+};
+
+export const getDemoScheduleState = (lead, now = new Date()) => {
+  if (!isBookedSoftwareDemo(lead)) return 'none';
+  const at = getLeadScheduleAt(lead);
+  if (!at) return 'none';
+  const diff = at.getTime() - now.getTime();
+  if (diff < 0) return 'overdue';
+  if (diff <= CALL_SOON_MS) return 'soon';
+  return 'upcoming';
+};
+
 export const getCallScheduleState = (lead, now = new Date()) => {
-  if (!lead || isClosedStatus(lead.Status) || isCallCompleted(lead)) return 'none';
+  if (!lead || isClosedStatus(lead.Status) || isCallCompleted(lead) || isBookedSoftwareDemo(lead)) return 'none';
   const at = getLeadScheduleAt(lead);
   if (!at) return 'none';
   const diff = at.getTime() - now.getTime();

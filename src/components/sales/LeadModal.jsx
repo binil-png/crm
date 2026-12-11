@@ -22,7 +22,10 @@ import {
   formatScheduleRelative,
   fromLocalInput,
   getCallScheduleState,
+  getDemoMeetLink,
+  getDemoScheduleState,
   getLeadScheduleAt,
+  isBookedSoftwareDemo,
   isClosedStatus,
   isCompletedStatus,
   isDemoStatus,
@@ -72,6 +75,12 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
 
   useEffect(() => {
     setForm({ ...lead });
+    const scheduled = toLocalInput(lead['Scheduled Date']);
+    if (scheduled) {
+      setDemoStart(scheduled);
+      setCallStart(scheduled);
+    }
+    setDemoResult(null);
   }, [lead]);
 
   useEffect(() => {
@@ -97,8 +106,39 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
   const trainingClient = findClientForLead(clients, form);
   const scheduleAt = getLeadScheduleAt(form);
   const scheduleState = getCallScheduleState(form, new Date());
+  const demoBooked = isBookedSoftwareDemo(form);
+  const demoState = getDemoScheduleState(form, new Date());
+  const demoMeetLink = getDemoMeetLink(form);
   const showHistory = commentsOnly || view === 'history';
   const demoOwner = calendarOwnerForLead(form, users, user?.email);
+
+  const bookedDemoCard = demoBooked && scheduleAt ? (
+    <div
+      className={`rounded border p-3 text-sm ${
+        demoState === 'overdue'
+          ? 'border-rose-200 bg-rose-50 text-rose-900'
+          : demoState === 'soon'
+            ? 'border-amber-200 bg-amber-50 text-amber-950'
+            : 'border-indigo-200 bg-indigo-50 text-indigo-950'
+      }`}
+    >
+      <p className="font-medium">Scheduled software demo</p>
+      <p className="mt-1">{formatDdMmYyyyHm(scheduleAt)}</p>
+      <p className="text-xs">{formatScheduleRelative(scheduleAt)}</p>
+      {demoMeetLink ? (
+        <a
+          href={demoMeetLink}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 inline-flex rounded bg-indigo-700 px-2.5 py-1 text-xs font-medium text-white"
+        >
+          Join Google Meet
+        </a>
+      ) : (
+        <p className="mt-1 text-xs">No Google Meet link stored on this lead.</p>
+      )}
+    </div>
+  ) : null;
 
   const persist = async (next, note) => {
     const comments = note ? appendStageComment(next.Comments, note, next.Status) : next.Comments;
@@ -258,6 +298,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
         <p className="text-sm font-semibold text-slate-800">Schedule</p>
         <p className="text-xs text-slate-500">Call times and software demo (Google Meet).</p>
       </div>
+      {bookedDemoCard}
       {scheduleState === 'overdue' ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-800">
           <p>
@@ -479,6 +520,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
             ) : null}
             {form['Contact Number'] ? <PhoneActions value={form['Contact Number']} compact /> : null}
           </div>
+          {bookedDemoCard ? <div className="mb-4">{bookedDemoCard}</div> : null}
           <LeadHistoryTree
             comments={form.Comments}
             currentStatus={form.Status}
