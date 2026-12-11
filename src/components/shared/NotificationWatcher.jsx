@@ -9,7 +9,7 @@ export default function NotificationWatcher() {
   const { role } = useAuth();
   const leads = useCrmStore((state) => state.leads);
   const clients = useCrmStore((state) => state.clients);
-  const now = useNow(30000);
+  const now = useNow(60000);
 
   useEffect(() => {
     if (role === ROLES.SALES || role === ROLES.CONFIG) remindDueCalls(leads, now);

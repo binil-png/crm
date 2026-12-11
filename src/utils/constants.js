@@ -580,7 +580,7 @@ export const DISCOVERY_DOCS = [
   'https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest',
 ];
 
-export const POLL_INTERVAL_MS = 20000;
+export const POLL_INTERVAL_MS = 60000;
 export const POLL_MAX_BACKOFF_MS = 5 * 60 * 1000;
 
 export const STORAGE_KEYS = {
@@ -666,6 +666,7 @@ export const formatDdMmYyyyHm = (value = new Date()) => {
 export const todayInput = () => formatDdMmYyyy(new Date());
 
 export const CALL_SOON_MS = 5 * 60 * 1000;
+export const CALL_OVERDUE_NOTIFY_DAYS = 21;
 
 export const hasClockTime = (value) => /\d{1,2}:\d{2}/.test(String(value || ''));
 
@@ -688,6 +689,13 @@ export const isCallCompleted = (lead) => {
     }
   });
   return /^call completed|^call done/i.test(last);
+};
+
+export const isRecentCallForNotify = (lead, now = new Date()) => {
+  const at = getLeadScheduleAt(lead);
+  if (!at) return false;
+  const oldest = now.getTime() - CALL_OVERDUE_NOTIFY_DAYS * 24 * 60 * 60 * 1000;
+  return at.getTime() >= oldest;
 };
 
 export const getCallScheduleState = (lead, now = new Date()) => {
@@ -940,15 +948,23 @@ const VISIBLE_STATUS_LOWER = new Map(
   VISIBLE_PIPELINE_STATUSES.map((item) => [item.toLowerCase(), item])
 );
 
+const statusBucketCache = new Map();
+
 export const statusFilterBucket = (leadStatus) => {
   const raw = String(leadStatus || '').trim();
   if (!raw) return '';
+  const cached = statusBucketCache.get(raw);
+  if (cached !== undefined) return cached;
   const normalized = normalizeStatus(raw);
-  if (VISIBLE_STATUS_SET.has(normalized)) return normalized;
-  const lowerExact =
-    VISIBLE_STATUS_LOWER.get(raw.toLowerCase()) || VISIBLE_STATUS_LOWER.get(normalized.toLowerCase());
-  if (lowerExact) return lowerExact;
-  return VISIBLE_PIPELINE_STATUSES.find((item) => statusesMatch(item, raw)) || '';
+  let bucket = '';
+  if (VISIBLE_STATUS_SET.has(normalized)) bucket = normalized;
+  else {
+    const lowerExact =
+      VISIBLE_STATUS_LOWER.get(raw.toLowerCase()) || VISIBLE_STATUS_LOWER.get(normalized.toLowerCase());
+    bucket = lowerExact || VISIBLE_PIPELINE_STATUSES.find((item) => statusesMatch(item, raw)) || '';
+  }
+  statusBucketCache.set(raw, bucket);
+  return bucket;
 };
 
 export const pipelineColor = (status) => {

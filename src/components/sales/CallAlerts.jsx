@@ -3,10 +3,13 @@ import {
   formatScheduleRelative,
   getCallScheduleState,
   getLeadScheduleAt,
+  isRecentCallForNotify,
 } from '../../utils/constants';
 
 export default function CallAlerts({ leads, now, onSelect }) {
-  const overdue = leads.filter((lead) => getCallScheduleState(lead, now) === 'overdue');
+  const overdue = leads.filter(
+    (lead) => getCallScheduleState(lead, now) === 'overdue' && isRecentCallForNotify(lead, now)
+  );
   const soon = leads.filter((lead) => getCallScheduleState(lead, now) === 'soon');
 
   if (!overdue.length && !soon.length) return null;

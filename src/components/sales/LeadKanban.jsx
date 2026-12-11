@@ -45,20 +45,24 @@ import DropLoadingOverlay from '../shared/DropLoadingOverlay';
 import PhoneActions from './PhoneActions';
 
 const PAGE_SIZE = 50;
-const TABLE_TOP_STATUS_GROUPS = [
-  ['Enquiry', 'Enquiry (Not called)'],
-  ['Interested', 'Intrested'],
-  ['Fixed Demo', 'Demo fixed', 'Demo Fixed', 'Demo Scheduled'],
-  ['No Response'],
-];
+const TABLE_TOP_RANK = {
+  Enquiry: 0,
+  'Enquiry (Not called)': 0,
+  Interested: 1,
+  Intrested: 1,
+  'Fixed Demo': 2,
+  'Demo fixed': 2,
+  'Demo Fixed': 2,
+  'Demo Scheduled': 2,
+  'No Response': 3,
+};
 
 const tableTopRank = (lead) => {
-  const raw = lead?.Status;
-  const bucket = statusFilterBucket(raw);
-  const index = TABLE_TOP_STATUS_GROUPS.findIndex((group) =>
-    group.some((item) => statusesMatch(item, raw) || (bucket && statusesMatch(item, bucket)))
-  );
-  return index < 0 ? TABLE_TOP_STATUS_GROUPS.length : index;
+  const bucket = statusFilterBucket(lead?.Status);
+  if (bucket && TABLE_TOP_RANK[bucket] !== undefined) return TABLE_TOP_RANK[bucket];
+  const raw = String(lead?.Status || '').trim();
+  if (TABLE_TOP_RANK[raw] !== undefined) return TABLE_TOP_RANK[raw];
+  return 4;
 };
 const SALES_TABLE_HEADERS = [
   'Comments',
@@ -293,14 +297,9 @@ export default function LeadKanban() {
       if (bucket) statusMap[bucket] = (statusMap[bucket] || 0) + 1;
       const sourceValue = String(lead.Source || '').trim();
       if (sourceValue) sourceMap[sourceValue] = (sourceMap[sourceValue] || 0) + 1;
-      const groupStatuses = STATUS_GROUPS;
-      if (groupStatuses['To Qualify']?.includes(bucket) || statusInList(lead.Status, groupStatuses['To Qualify'])) {
-        groupMap['To Qualify'] += 1;
-      } else if (groupStatuses.Qualified?.includes(bucket) || statusInList(lead.Status, groupStatuses.Qualified)) {
-        groupMap.Qualified += 1;
-      } else if (groupStatuses.Other?.includes(bucket) || statusInList(lead.Status, groupStatuses.Other)) {
-        groupMap.Other += 1;
-      }
+      if (STATUS_GROUPS['To Qualify']?.includes(bucket)) groupMap['To Qualify'] += 1;
+      else if (STATUS_GROUPS.Qualified?.includes(bucket)) groupMap.Qualified += 1;
+      else if (STATUS_GROUPS.Other?.includes(bucket)) groupMap.Other += 1;
     });
     return { statusMap, sourceMap, groupMap };
   }, [leads]);
@@ -316,9 +315,7 @@ export default function LeadKanban() {
       .filter((lead) => {
         const bucket = statusFilterBucket(lead.Status);
         if (status !== 'All' && bucket !== status && !statusesMatch(status, lead.Status)) return false;
-        if (status === 'All' && group !== 'All' && !groupStatuses.includes(bucket) && !statusInList(lead.Status, groupStatuses)) {
-          return false;
-        }
+        if (status === 'All' && group !== 'All' && !groupStatuses.includes(bucket)) return false;
         if (source !== 'All' && lead.Source !== source) return false;
         if (!needle) return true;
         return [lead['Customer Name'], lead['Email ID'], lead['Contact Number'], lead.Comments, lead._sheet, lead.Executive]
@@ -326,17 +323,18 @@ export default function LeadKanban() {
           .toLowerCase()
           .includes(needle);
       })
+      .map((lead) => ({
+        lead,
+        rank: tableTopRank(lead),
+        time: parseSheetDate(lead.Date)?.getTime() || 0,
+        row: Number(lead._row) || Number(lead['Sl No']) || 0,
+      }))
       .sort((left, right) => {
-        const leftRank = tableTopRank(left);
-        const rightRank = tableTopRank(right);
-        if (leftRank !== rightRank) return leftRank - rightRank;
-        const leftTime = parseSheetDate(left.Date)?.getTime() || 0;
-        const rightTime = parseSheetDate(right.Date)?.getTime() || 0;
-        if (rightTime !== leftTime) return rightTime - leftTime;
-        const leftRow = Number(left._row) || Number(left['Sl No']) || 0;
-        const rightRow = Number(right._row) || Number(right['Sl No']) || 0;
-        return rightRow - leftRow;
-      });
+        if (left.rank !== right.rank) return left.rank - right.rank;
+        if (right.time !== left.time) return right.time - left.time;
+        return right.row - left.row;
+      })
+      .map((item) => item.lead);
   }, [leads, group, status, source, query]);
 
   const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));

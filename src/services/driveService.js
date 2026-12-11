@@ -20,17 +20,20 @@ const stampForFile = async (fileId) => {
 export const getSpreadsheetStamp = async () => {
   if (isDemoMode()) return 'demo';
   try {
-    const sales = await stampForFile(getSpreadsheetId());
+    const salesId = getSpreadsheetId();
     const training = getTrainingSpreadsheetId();
     const employees = getEmployeesSpreadsheetId();
     const config = getConfigSpreadsheetId();
-    const extra = training && training !== getSpreadsheetId() ? await stampForFile(training) : '';
-    const people =
-      employees && employees !== getSpreadsheetId() && employees !== training ? await stampForFile(employees) : '';
-    const registry =
-      config && config !== getSpreadsheetId() && config !== training && config !== employees
-        ? await stampForFile(config)
-        : '';
+    const [sales, extra, people, registry] = await Promise.all([
+      stampForFile(salesId),
+      training && training !== salesId ? stampForFile(training) : Promise.resolve(''),
+      employees && employees !== salesId && employees !== training
+        ? stampForFile(employees)
+        : Promise.resolve(''),
+      config && config !== salesId && config !== training && config !== employees
+        ? stampForFile(config)
+        : Promise.resolve(''),
+    ]);
     return `${sales}|${extra}|${people}|${registry}`;
   } catch (error) {
     console.warn('Drive change check skipped.', error);

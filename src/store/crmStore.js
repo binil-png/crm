@@ -75,8 +75,7 @@ export const useCrmStore = create((set, get) => ({
     if (refreshPromise) return refreshPromise;
 
     refreshPromise = (async () => {
-      if (silent) set({ syncing: true });
-      else set({ loading: true, error: '' });
+      if (!silent) set({ loading: true, error: '' });
       try {
         const focused = force ? '' : String(get().focusedLeadSheet || '').trim();
         const stamp = await getSpreadsheetStamp();
@@ -87,9 +86,9 @@ export const useCrmStore = create((set, get) => ({
           stamp === get().remoteStamp &&
           (get().leads.length || get().clients.length || get().sessions.length)
         ) {
-          set({ syncing: false, lastSyncedAt: Date.now() });
           return;
         }
+        if (silent) set({ syncing: true });
 
         if (focused) {
           const rows = await sheets.getLeadsFromSheet(focused);
@@ -224,8 +223,25 @@ export const useCrmStore = create((set, get) => ({
       'Scheduled Date': payload['Scheduled Date'] || '',
       _sheet: String(payload._sheet || payload.Executive || '').trim(),
     });
-    const leads = await sheets.getLeads();
-    set({ leads });
+    const sheetName = String(lead._sheet || '').trim();
+    const focused = String(get().focusedLeadSheet || '').trim();
+    const keepFocused =
+      focused && sheetName && focused.toLowerCase() !== sheetName.toLowerCase();
+    const current = get().leads;
+    const nextLeads = keepFocused
+      ? current
+      : [lead, ...current.filter((item) => leadKey(item) !== leadKey(lead))];
+    const previousCount = Object.entries(get().leadCountsBySheet || {}).find(
+      ([key]) => key.toLowerCase() === sheetName.toLowerCase()
+    );
+    set({
+      leads: nextLeads,
+      leadCountsBySheet: upsertSheetCount(
+        get().leadCountsBySheet,
+        sheetName,
+        Number(previousCount?.[1] || 0) + 1
+      ),
+    });
     return lead;
   },
 

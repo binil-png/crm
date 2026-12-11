@@ -616,35 +616,42 @@ export const loadCrmSnapshot = async () => {
   const leadCandidates = titles.filter((title) => !SYSTEM_TITLES.has(title) || title === SHEETS.NO_RESPONSE);
   const salesExtras = [SHEETS.INTERACTIONS].filter((title) => titleSet.has(title));
   const useSettings = titleSet.has(SHEETS.SETTINGS);
-  const salesRanges = [
+  const trainingPromise = loadTrainingSnapshot();
+  const headerRanges = [
     useSettings ? a1(SHEETS.SETTINGS, 'A:A') : null,
-    ...leadCandidates.map((title) => a1(title, 'A:Z')),
-    ...salesExtras.map((title) => a1(title, 'A:Z')),
+    ...leadCandidates.map((title) => a1(title, '1:1')),
   ].filter(Boolean);
-  const salesRows = salesRanges.length
-    ? await withNotFound('Sales', salesSpreadsheetId, () => batchGetValues(salesRanges, salesSpreadsheetId))
+  const headerRows = headerRanges.length
+    ? await withNotFound('Sales', salesSpreadsheetId, () => batchGetValues(headerRanges, salesSpreadsheetId))
     : [];
-  let offset = 0;
-  const settingsRows = useSettings ? salesRows[offset++] || [] : [];
-  const leadValueGroups = leadCandidates.map(() => salesRows[offset++] || []);
-  const extraValues = Object.fromEntries(salesExtras.map((title) => [title, salesRows[offset++] || []]));
-  const headerByTitle = new Map(leadCandidates.map((title, index) => [title, leadValueGroups[index]?.[0] || []]));
+  let headerOffset = 0;
+  const settingsRows = useSettings ? headerRows[headerOffset++] || [] : [];
+  const headerByTitle = new Map(
+    leadCandidates.map((title) => [title, headerRows[headerOffset++]?.[0] || []])
+  );
   const leadSheets = uniqueSheetNames(
     namedSheets,
     classifyLeadSheets(titleSet, settingsRows, headerByTitle)
   );
-  const leads = leadSheets.flatMap((name) => {
-    const index = leadCandidates.indexOf(name);
-    const values = index >= 0 ? leadValueGroups[index] || [] : [];
-    return rowsToObjects(values, LEAD_HEADERS).map((lead) => ({
+  const dataRanges = [
+    ...leadSheets.map((title) => a1(title, 'A:Z')),
+    ...salesExtras.map((title) => a1(title, 'A:Z')),
+  ];
+  const dataRows = dataRanges.length
+    ? await withNotFound('Sales', salesSpreadsheetId, () => batchGetValues(dataRanges, salesSpreadsheetId))
+    : [];
+  const extraValues = Object.fromEntries(
+    salesExtras.map((title, index) => [title, dataRows[leadSheets.length + index] || []])
+  );
+  const leads = leadSheets.flatMap((name, index) =>
+    rowsToObjects(dataRows[index] || [], LEAD_HEADERS).map((lead) => ({
       ...lead,
       Status: normalizeStatus(lead.Status),
       _sheet: name,
       Executive: String(lead.Executive || '').trim() || name,
-    }));
-  });
-
-  const training = await loadTrainingSnapshot();
+    }))
+  );
+  const training = await trainingPromise;
 
   return {
     leads,

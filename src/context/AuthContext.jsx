@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import {
   disableLocalDemo,
@@ -74,8 +74,8 @@ export function AuthProvider({ children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [registration, setRegistration] = useState(null);
-  const users = useCrmStore((state) => state.users);
-
+  const directoryRef = useRef(directory);
+  directoryRef.current = directory;
   const applyDirectory = (row) => {
     const next = fromSheetRow(row);
     const appRole = userTypeToAppRole(next.userType);
@@ -144,24 +144,36 @@ export function AuthProvider({ children }) {
   }, [user]);
 
   useEffect(() => {
-    if (!user?.email || !users?.length) return;
-    const row = users.find((item) => String(item.Email || '').toLowerCase() === String(user.email).toLowerCase());
-    if (!row) return;
-    const nextType = normalizeUserType(row['User Type']) || 'Sales';
-    const nextRole = normalizeUserRole(row['User Role']);
-    const nextCalendar = normalizeCalendarId(row['Calendar ID'], row.Email);
-    const nextRegistered = normalizeRegistered(row.Registered);
-    if (
-      directory?.userType === nextType &&
-      directory?.userRole === nextRole &&
-      directory?.username === String(row.Username || '').trim() &&
-      directory?.calendarId === nextCalendar &&
-      directory?.registered === nextRegistered
-    ) {
-      return;
-    }
-    applyDirectory(row);
-  }, [users, user?.email]);
+    if (!user?.email) return undefined;
+    const email = String(user.email).toLowerCase();
+    const syncMine = () => {
+      const list = useCrmStore.getState().users;
+      if (!list?.length) return;
+      const row = list.find((item) => String(item.Email || '').toLowerCase() === email);
+      if (!row) return;
+      const nextType = normalizeUserType(row['User Type']) || 'Sales';
+      const nextRole = normalizeUserRole(row['User Role']);
+      const nextCalendar = normalizeCalendarId(row['Calendar ID'], row.Email);
+      const nextRegistered = normalizeRegistered(row.Registered);
+      const current = directoryRef.current;
+      if (
+        current?.userType === nextType &&
+        current?.userRole === nextRole &&
+        current?.username === String(row.Username || '').trim() &&
+        current?.calendarId === nextCalendar &&
+        current?.registered === nextRegistered &&
+        current?.sheetName === String(row['Sheet Name'] || row.sheetName || '').trim()
+      ) {
+        return;
+      }
+      applyDirectory(row);
+    };
+    syncMine();
+    return useCrmStore.subscribe((state, prev) => {
+      if (prev && state.users === prev.users) return;
+      syncMine();
+    });
+  }, [user?.email]);
 
   const persistUser = (profile, token, expiresIn = 3600) => {
     setUser(profile);

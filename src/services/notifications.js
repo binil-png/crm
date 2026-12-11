@@ -3,6 +3,7 @@ import {
   formatDdMmYyyyHm,
   getCallScheduleState,
   getLeadScheduleAt,
+  isRecentCallForNotify,
   isTrainingNotStarted,
   leadKey,
 } from '../utils/constants';
@@ -102,8 +103,10 @@ const writeSet = (key, value) => writeJson(key, [...value]);
 export const remindDueCalls = (leads = [], now = new Date()) => {
   const fired = readSet(firedKey());
   leads.forEach((lead) => {
+    if (!String(lead['Scheduled Date'] || '').trim()) return;
     const state = getCallScheduleState(lead, now);
     if (state !== 'soon' && state !== 'overdue') return;
+    if (state === 'overdue' && !isRecentCallForNotify(lead, now)) return;
     const id = `call-${state}-${leadKey(lead)}`;
     if (fired.has(id)) return;
     fired.add(id);
