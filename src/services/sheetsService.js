@@ -11,6 +11,7 @@ import {
   normalizeStatus,
   nowIso,
   objectToRow,
+  objectToRowForHeaderRow,
   parseSpreadsheetId,
   rowsToObjects,
   sameDay,
@@ -713,6 +714,9 @@ export const getLeads = async () => {
   return snapshot.leads;
 };
 
+const leadHeaderRowFromValues = (values = []) =>
+  values.find((row) => isLeadHeaderRow(row)) || values[0] || LEAD_HEADERS;
+
 export const addLead = async (lead) => {
   if (isDemoMode()) return mock.mockAddLead(lead);
   const sheetName = String(lead._sheet || lead.Executive || '').trim();
@@ -721,7 +725,9 @@ export const addLead = async (lead) => {
   if (!titles.has(sheetName)) {
     await ensureSheetWithHeaders(titles, sheetName, LEAD_HEADERS, undefined, salesId());
   }
-  const existing = await leadObjectsFromSheet(sheetName);
+  const values = await getValues(a1(sheetName, 'A:AZ'), salesId());
+  const headerRow = leadHeaderRowFromValues(values);
+  const existing = rowsToObjects(values, LEAD_HEADERS);
   const nextNo =
     existing.reduce((max, row) => Math.max(max, Number(row['Sl No']) || 0), 0) + 1;
   const payload = {
@@ -730,16 +736,32 @@ export const addLead = async (lead) => {
     _sheet: sheetName,
     Executive: String(lead.Executive || '').trim() || sheetName,
   };
-  await appendValues(a1(sheetName, 'A:Q'), [objectToRow(payload, LEAD_HEADERS)], salesId());
-  return payload;
+  const row = objectToRowForHeaderRow(payload, headerRow, [], LEAD_HEADERS);
+  const lastCol = columnLetter(Math.max(headerRow.length, row.length, 1));
+  await appendValues(a1(sheetName, `A:${lastCol}`), [row], salesId());
+  return { ...payload, _row: values.length + 1 };
 };
 
 export const updateLead = async (lead, patch) => {
   if (isDemoMode()) return mock.mockUpdateLead(lead, patch);
   const sheetName = patch._sheet || lead._sheet;
   if (!sheetName || !lead._row) throw new Error('Lead sheet location is missing.');
-  const next = { ...lead, ...patch, Status: normalizeStatus(patch.Status || lead.Status) };
-  await updateValues(a1(sheetName, `A${lead._row}:Q${lead._row}`), [objectToRow(next, LEAD_HEADERS)], salesId());
+  const written = { ...patch };
+  if (written.Status !== undefined) written.Status = normalizeStatus(written.Status);
+  const next = {
+    ...lead,
+    ...written,
+    Status: written.Status !== undefined ? written.Status : normalizeStatus(lead.Status),
+  };
+  const blocks = await batchGetValues(
+    [a1(sheetName, '1:5'), a1(sheetName, `${lead._row}:${lead._row}`)],
+    salesId()
+  );
+  const headerRow = leadHeaderRowFromValues(blocks[0] || []);
+  const existingRow = blocks[1]?.[0] || [];
+  const row = objectToRowForHeaderRow(written, headerRow, existingRow, LEAD_HEADERS);
+  const lastCol = columnLetter(Math.max(headerRow.length, row.length, existingRow.length, 1));
+  await updateValues(a1(sheetName, `A${lead._row}:${lastCol}${lead._row}`), [row], salesId());
   return next;
 };
 

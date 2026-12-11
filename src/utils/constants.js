@@ -620,6 +620,19 @@ export const parseSheetDate = (value) => {
   const raw = String(value).trim();
   if (!raw) return null;
 
+  const localIso = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (localIso) {
+    const date = new Date(
+      Number(localIso[1]),
+      Number(localIso[2]) - 1,
+      Number(localIso[3]),
+      Number(localIso[4] || 0),
+      Number(localIso[5] || 0),
+      Number(localIso[6] || 0)
+    );
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
   const dmy = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
   if (dmy) {
     const year = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
@@ -634,17 +647,14 @@ export const parseSheetDate = (value) => {
     return Number.isNaN(date.getTime()) ? null : date;
   }
 
-  const localIso = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (localIso) {
-    const date = new Date(
-      Number(localIso[1]),
-      Number(localIso[2]) - 1,
-      Number(localIso[3]),
-      Number(localIso[4] || 0),
-      Number(localIso[5] || 0),
-      Number(localIso[6] || 0)
-    );
-    return Number.isNaN(date.getTime()) ? null : date;
+  if (/^\d{5}(\.\d+)?$/.test(raw)) {
+    const serial = Number(raw);
+    if (serial >= 20000 && serial <= 80000) {
+      const date = new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86400000));
+      return Number.isNaN(date.getTime())
+        ? null
+        : new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds());
+    }
   }
 
   const iso = new Date(raw);
@@ -669,6 +679,19 @@ export const CALL_SOON_MS = 5 * 60 * 1000;
 export const CALL_OVERDUE_NOTIFY_DAYS = 21;
 
 export const hasClockTime = (value) => /\d{1,2}:\d{2}/.test(String(value || ''));
+
+const SHEET_DATE_HEADERS = new Set(['Date', 'Scheduled Date']);
+
+export const toSheetDateValue = (value) => {
+  if (value == null || value === '') return '';
+  const date = value instanceof Date ? value : parseSheetDate(value);
+  if (!date || Number.isNaN(date.getTime())) return String(value);
+  const isoDate = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  if (!hasClockTime(value) && !(value instanceof Date && (date.getHours() || date.getMinutes()))) {
+    return isoDate;
+  }
+  return `${isoDate} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
 
 export const getLeadScheduleAt = (lead) => {
   const raw = lead?.['Scheduled Date'];
@@ -807,11 +830,6 @@ export const sameDay = (left, right) => {
 
 export const getTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-export const isLeadHeaderRow = (row = []) => {
-  const cells = row.map((cell) => String(cell || '').trim().toLowerCase());
-  return cells.includes('customer name') && cells.includes('status');
-};
-
 const headerKey = (value) =>
   String(value || '')
     .trim()
@@ -820,13 +838,60 @@ const headerKey = (value) =>
     .trim()
     .replace(/\s+/g, ' ');
 
-const columnIndexForHeader = (headerRow = [], header) => {
+const compactHeaderKey = (value) => headerKey(value).replace(/\s+/g, '');
+
+const HEADER_ALIASES = {
+  'Sl No': ['s no', 'si no', 'serial no', 'slno', 'sno'],
+  Executive: ['attended executive', 'attended by', 'sales executive'],
+  Date: ['lead date', 'created date', 'entry date'],
+  'Customer Name': ['client name', 'doctor name', 'name'],
+  'Email ID': ['email', 'email address', 'mail id', 'e mail'],
+  'Contact Number': [
+    'contact no',
+    'phone',
+    'phone number',
+    'phone no',
+    'mobile',
+    'mobile number',
+    'mobile no',
+    'whatsapp',
+    'contact',
+  ],
+  'Source(Remarks)': ['source remarks', 'source remark', 'source details'],
+  Language: ['lang'],
+  Specialization: ['specialisation', 'specialty', 'speciality'],
+  Status: ['lead status'],
+  Comments: ['comment', 'notes'],
+  'Scheduled Date': ['schedule date', 'scheduled time', 'follow up date', 'followup date', 'callback date'],
+};
+
+const headerMatches = (cell, header) => {
   const wanted = headerKey(header);
-  if (!wanted) return -1;
-  const exact = headerRow.findIndex((cell) => headerKey(cell) === wanted);
-  if (exact >= 0) return exact;
-  const compactWanted = wanted.replace(/\s+/g, '');
-  return headerRow.findIndex((cell) => headerKey(cell).replace(/\s+/g, '') === compactWanted);
+  const key = headerKey(cell);
+  if (!wanted || !key) return false;
+  if (key === wanted || compactHeaderKey(cell) === compactHeaderKey(header)) return true;
+  return (HEADER_ALIASES[header] || []).some((alias) => key === headerKey(alias) || compactHeaderKey(cell) === compactHeaderKey(alias));
+};
+
+const findHeaderColumn = (headerRow = [], header, used = new Set()) =>
+  headerRow.findIndex((cell, index) => !used.has(index) && headerMatches(cell, header));
+
+const columnIndexesForHeaders = (headerRow = [], headers = []) => {
+  if (!headers.length) return [];
+  if (!headerRow.length) return headers.map((_, col) => col);
+  const used = new Set();
+  return headers.map((header) => {
+    const index = findHeaderColumn(headerRow, header, used);
+    if (index >= 0) used.add(index);
+    return index;
+  });
+};
+
+export const isLeadHeaderRow = (row = []) => {
+  const keys = row.map((cell) => headerKey(cell));
+  const hasName = keys.some((key) => key === 'customer name' || key === 'client name' || key === 'doctor name');
+  const hasStatus = keys.some((key) => key === 'status' || key === 'lead status');
+  return hasName && hasStatus;
 };
 
 export const rowsToObjects = (rows = [], headers = []) => {
@@ -834,9 +899,7 @@ export const rowsToObjects = (rows = [], headers = []) => {
   const headerIndex = rows.findIndex((row) => looksLikeHeader(row, headers) || isLeadHeaderRow(row));
   const start = headerIndex >= 0 ? headerIndex + 1 : 0;
   const headerRow = headerIndex >= 0 ? rows[headerIndex] : [];
-  const indexes = headers.map((header, col) =>
-    headerRow.length ? columnIndexForHeader(headerRow, header) : col
-  );
+  const indexes = columnIndexesForHeaders(headerRow, headers);
   const objects = [];
   for (let i = start; i < rows.length; i += 1) {
     const row = rows[i] || [];
@@ -844,7 +907,7 @@ export const rowsToObjects = (rows = [], headers = []) => {
     const obj = { _row: i + 1 };
     headers.forEach((header, col) => {
       const index = indexes[col];
-      obj[header] = (index >= 0 ? row[index] : row[col]) ?? '';
+      obj[header] = index >= 0 ? row[index] ?? '' : '';
     });
     objects.push(obj);
   }
@@ -853,8 +916,39 @@ export const rowsToObjects = (rows = [], headers = []) => {
 
 export const objectToRow = (obj = {}, headers = []) => headers.map((header) => obj[header] ?? '');
 
-const looksLikeHeader = (row = [], headers = []) =>
-  headers.filter(Boolean).some((header, index) => String(row[index] || '').trim() === header);
+export const objectToRowForHeaderRow = (
+  obj = {},
+  headerRow = [],
+  existingRow = [],
+  knownHeaders = []
+) => {
+  const labels = headerRow.length ? headerRow : knownHeaders;
+  const fields = knownHeaders.length ? knownHeaders : labels;
+  const indexes = columnIndexesForHeaders(headerRow.length ? headerRow : [], fields);
+  const row = Array.from({ length: Math.max(labels.length, existingRow.length) }, (_, index) => existingRow[index] ?? '');
+  fields.forEach((header, col) => {
+    if (!Object.prototype.hasOwnProperty.call(obj, header)) return;
+    const index = indexes[col];
+    if (index < 0) return;
+    while (row.length <= index) row.push('');
+    const cell = obj[header] ?? '';
+    row[index] = SHEET_DATE_HEADERS.has(header) && cell !== '' ? toSheetDateValue(cell) : cell;
+  });
+  return row;
+};
+
+const looksLikeHeader = (row = [], headers = []) => {
+  if (!row.length || !headers.length) return false;
+  const used = new Set();
+  let hits = 0;
+  headers.forEach((header) => {
+    const index = findHeaderColumn(row, header, used);
+    if (index < 0) return;
+    used.add(index);
+    hits += 1;
+  });
+  return hits >= Math.min(3, headers.length);
+};
 
 const STATUS_STOP_WORDS = new Set(['a', 'an', 'the']);
 

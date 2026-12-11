@@ -32,14 +32,42 @@ import {
   leadKey,
   nextSalesActions,
   normalizeTrainingStatus,
+  pad,
   parseStageComments,
   pipelineColor,
   toLocalInput,
 } from '../../utils/constants';
 import Modal from '../shared/Modal';
+import DatePickerField from '../shared/DatePickerField';
 import ScheduleDateTimeFields from './ScheduleDateTimeFields';
 
-export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' }) {
+const leadFormPatch = (next = {}) => ({
+  'Customer Name': next['Customer Name'] ?? '',
+  Executive: next.Executive ?? '',
+  'Email ID': next['Email ID'] ?? '',
+  'Contact Number': next['Contact Number'] ?? '',
+  Source: next.Source ?? '',
+  'Source(Remarks)': next['Source(Remarks)'] ?? '',
+  Country: next.Country ?? '',
+  State: next.State ?? '',
+  Language: next.Language ?? '',
+  City: next.City ?? '',
+  Specialization: next.Specialization ?? '',
+  Region: next.Region ?? '',
+  Status: next.Status ?? '',
+  Date: next.Date ?? '',
+  'Scheduled Date': next['Scheduled Date'] ?? '',
+});
+
+const formatDemoWhen = (date) => {
+  if (!date) return '—';
+  const hours = date.getHours();
+  const period = hours >= 12 ? 'PM' : 'AM';
+  const hour12 = hours % 12 || 12;
+  return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${hour12}:${pad(date.getMinutes())} ${period}`;
+};
+
+export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full', initialFocus = 'history' }) {
   const { user, privileges } = useAuth();
   const { updateLead, passToTraining, scheduleCall, scheduleSoftwareDemo, completeCall, deleteLeadComment, clients, users } =
     useCrmStore(
@@ -55,7 +83,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
       }))
     );
   const commentsOnly = mode === 'comments';
-  const [view, setView] = useState('history');
+  const [view, setView] = useState(initialFocus === 'edit' ? 'edit' : 'history');
   const [form, setForm] = useState({ ...lead });
   const [stageNote, setStageNote] = useState('');
   const [demoStart, setDemoStart] = useState(
@@ -84,21 +112,23 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
   }, [lead]);
 
   useEffect(() => {
-    setView('history');
-  }, [openLeadKey]);
+    setView(initialFocus === 'edit' ? 'edit' : 'history');
+  }, [openLeadKey, initialFocus]);
 
   useEffect(() => {
-    if (commentsOnly || view !== 'edit') return undefined;
+    if (commentsOnly) return undefined;
+    if (view !== 'edit' && initialFocus !== 'demo') return undefined;
     const node = scheduleRef.current;
     if (!node) return undefined;
     const focusField = () => {
       node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      if (view !== 'edit') return;
       const field = node.querySelector('input:not([type="hidden"]), select, textarea');
       if (field && typeof field.focus === 'function') field.focus();
     };
     const frame = requestAnimationFrame(focusField);
     return () => cancelAnimationFrame(frame);
-  }, [commentsOnly, view]);
+  }, [commentsOnly, view, initialFocus, openLeadKey]);
 
   const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
   const actions = nextSalesActions(form.Status);
@@ -123,26 +153,60 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
       }`}
     >
       <p className="font-medium">Scheduled software demo</p>
-      <p className="mt-1">{formatDdMmYyyyHm(scheduleAt)}</p>
-      <p className="text-xs">{formatScheduleRelative(scheduleAt)}</p>
+      <dl className="mt-2 space-y-1.5 text-sm">
+        <div>
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">When</dt>
+          <dd>{formatDemoWhen(scheduleAt)}</dd>
+          <dd className="text-xs">{formatScheduleRelative(scheduleAt)}</dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Customer</dt>
+          <dd>{form['Customer Name'] || '—'}</dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Executive</dt>
+          <dd>
+            {form._sheet || '—'}
+            {form.Executive && form.Executive !== form._sheet ? ` · attended ${form.Executive}` : ''}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Status</dt>
+          <dd>{form.Status || '—'}</dd>
+        </div>
+        {form['Contact Number'] ? (
+          <div>
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Phone</dt>
+            <dd>
+              <PhoneActions value={form['Contact Number']} compact />
+            </dd>
+          </div>
+        ) : null}
+        {form['Email ID'] ? (
+          <div>
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Email</dt>
+            <dd className="break-all">{form['Email ID']}</dd>
+          </div>
+        ) : null}
+      </dl>
       {demoMeetLink ? (
         <a
           href={demoMeetLink}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 inline-flex rounded bg-indigo-700 px-2.5 py-1 text-xs font-medium text-white"
+          className="mt-3 inline-flex rounded bg-indigo-700 px-2.5 py-1 text-xs font-medium text-white"
         >
           Join Google Meet
         </a>
       ) : (
-        <p className="mt-1 text-xs">No Google Meet link stored on this lead.</p>
+        <p className="mt-2 text-xs">No Google Meet link stored on this lead.</p>
       )}
     </div>
   ) : null;
 
   const persist = async (next, note) => {
     const comments = note ? appendStageComment(next.Comments, note, next.Status) : next.Comments;
-    const saved = await updateLead(lead, { ...next, Comments: comments });
+    const saved = await updateLead(lead, { ...leadFormPatch(next), Comments: comments });
     setForm(saved);
     return saved;
   };
@@ -506,6 +570,16 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.7fr)]">
       {showHistory ? (
         <section className="min-h-0 overflow-y-auto pr-1">
+          {initialFocus === 'demo' ? (
+            <div className="mb-4">
+              <p className="mb-3 text-sm font-semibold text-slate-800">Demo details</p>
+              {bookedDemoCard || (
+                <p className="rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                  No software demo is booked on this lead.
+                </p>
+              )}
+            </div>
+          ) : null}
           <p className="mb-3 text-sm font-semibold text-slate-800">History</p>
           <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
             <span className={`rounded px-2 py-0.5 text-xs font-medium ${pipelineColor(form.Status)}`}>
@@ -520,7 +594,7 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
             ) : null}
             {form['Contact Number'] ? <PhoneActions value={form['Contact Number']} compact /> : null}
           </div>
-          {bookedDemoCard ? <div className="mb-4">{bookedDemoCard}</div> : null}
+          {initialFocus === 'demo' ? null : bookedDemoCard ? <div className="mb-4">{bookedDemoCard}</div> : null}
           <LeadHistoryTree
             comments={form.Comments}
             currentStatus={form.Status}
@@ -541,6 +615,11 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full' })
                 readOnly
               />
             </label>
+            <DatePickerField
+              label="Date"
+              value={form.Date}
+              onChange={(next) => setField('Date', next)}
+            />
             {[
               ['Customer Name', 'Customer Name'],
               ['Executive', 'Attended Executive'],

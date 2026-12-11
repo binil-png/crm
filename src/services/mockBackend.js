@@ -12,6 +12,7 @@ import {
   formatDdMmYyyyHm,
   nowIso,
   objectToRow,
+  objectToRowForHeaderRow,
   rowsToObjects,
   sameDay,
   todayInput,
@@ -428,7 +429,8 @@ export const mockAddLead = async (lead) => {
     _sheet: sheetName,
     Executive: String(lead.Executive || '').trim() || sheetName,
   };
-  db[sheetName].push(objectToRow(payload, LEAD_HEADERS));
+  const headerRow = db[sheetName][0] || LEAD_HEADERS;
+  db[sheetName].push(objectToRowForHeaderRow(payload, headerRow, [], LEAD_HEADERS));
   writeDb(db);
   return { ...payload, _row: db[sheetName].length };
 };
@@ -438,8 +440,11 @@ export const mockUpdateLead = async (lead, patch) => {
   const sheetName = patch._sheet || lead._sheet;
   const rows = db[sheetName];
   if (!rows || !lead._row) throw new Error('Lead not found');
-  const next = { ...lead, ...patch };
-  rows[lead._row - 1] = objectToRow(next, LEAD_HEADERS);
+  const written = { ...patch };
+  const next = { ...lead, ...written };
+  const headerRow = rows[0] || LEAD_HEADERS;
+  const existingRow = rows[lead._row - 1] || [];
+  rows[lead._row - 1] = objectToRowForHeaderRow(written, headerRow, existingRow, LEAD_HEADERS);
   db[sheetName] = rows;
   writeDb(db);
   return next;

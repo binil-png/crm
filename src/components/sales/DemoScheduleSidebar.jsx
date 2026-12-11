@@ -5,6 +5,7 @@ import {
   getDemoMeetLink,
   getDemoScheduleState,
   getLeadScheduleAt,
+  leadKey,
 } from '../../utils/constants';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -54,6 +55,7 @@ export default function DemoScheduleSidebar({ leads, onSelect }) {
   const defaultTab =
     grouped.overdue.length > 0 ? 'overdue' : grouped.soon.length > 0 ? 'soon' : 'upcoming';
   const [tab, setTab] = useState(defaultTab);
+  const [openKey, setOpenKey] = useState('');
   const activeId = GROUPS.some((group) => group.id === tab) ? tab : defaultTab;
   const active = GROUPS.find((group) => group.id === activeId) || GROUPS[0];
   const rows = grouped[active.id] || [];
@@ -94,12 +96,21 @@ export default function DemoScheduleSidebar({ leads, onSelect }) {
           {rows.map((lead) => {
             const at = getLeadScheduleAt(lead);
             const meetLink = getDemoMeetLink(lead);
+            const key = leadKey(lead);
+            const open = openKey === key;
             return (
               <div
-                key={`${lead._sheet}-${lead['Sl No']}`}
+                key={key}
                 className={`w-full rounded-lg border px-2.5 py-2 text-left ${tone[active.id]}`}
               >
-                <button type="button" onClick={() => onSelect(lead)} className="w-full text-left">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenKey(open ? '' : key);
+                    onSelect?.(lead);
+                  }}
+                  className="w-full text-left"
+                >
                   <p className="truncate text-sm font-medium">{lead['Customer Name']}</p>
                   <p className="truncate text-xs text-slate-600">
                     {lead.Status}
@@ -108,6 +119,35 @@ export default function DemoScheduleSidebar({ leads, onSelect }) {
                   <p className="mt-1 text-xs font-medium">{formatDemoTime12h(at)}</p>
                   <p className="text-[11px] text-slate-500">{formatScheduleRelative(at, now)}</p>
                 </button>
+                {open ? (
+                  <div className="mt-2 space-y-1 border-t border-slate-200/80 pt-2 text-xs text-slate-700">
+                    <p>
+                      <span className="font-medium">When:</span> {formatDemoTime12h(at)}
+                    </p>
+                    {lead.Executive && lead.Executive !== lead._sheet ? (
+                      <p>
+                        <span className="font-medium">Attended:</span> {lead.Executive}
+                      </p>
+                    ) : null}
+                    {lead['Contact Number'] ? (
+                      <p>
+                        <span className="font-medium">Phone:</span> {lead['Contact Number']}
+                      </p>
+                    ) : null}
+                    {lead['Email ID'] ? (
+                      <p className="break-all">
+                        <span className="font-medium">Email:</span> {lead['Email ID']}
+                      </p>
+                    ) : null}
+                    {meetLink ? (
+                      <p className="break-all">
+                        <span className="font-medium">Meet:</span> {meetLink}
+                      </p>
+                    ) : (
+                      <p>No Google Meet link stored on this lead.</p>
+                    )}
+                  </div>
+                ) : null}
                 {meetLink ? (
                   <a
                     href={meetLink}

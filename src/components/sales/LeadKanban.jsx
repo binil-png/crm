@@ -124,6 +124,7 @@ export default function LeadKanban() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
+  const [leadFocus, setLeadFocus] = useState('history');
   const [commentsLead, setCommentsLead] = useState(null);
   const [closing, setClosing] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -196,8 +197,9 @@ export default function LeadKanban() {
 
   const latestLead = (lead) => leads.find((item) => leadKey(item) === leadKey(lead)) || lead;
 
-  const openLead = useCallback((lead) => {
+  const openLead = useCallback((lead, focus = 'history') => {
     setCommentsLead(null);
+    setLeadFocus(focus);
     setSelected(lead);
   }, []);
 
@@ -614,7 +616,7 @@ export default function LeadKanban() {
               leads={leads}
               onSelect={(lead) => {
                 setDrawerOpen(false);
-                openLead(lead);
+                openLead(lead, 'demo');
               }}
             />
           ) : null}
@@ -650,9 +652,14 @@ export default function LeadKanban() {
       {selected ? (
         <LeadModal
           lead={latestLead(selected)}
-          onClose={() => setSelected(null)}
+          initialFocus={leadFocus}
+          onClose={() => {
+            setSelected(null);
+            setLeadFocus('history');
+          }}
           onCloseDeal={(lead) => {
             setSelected(null);
+            setLeadFocus('history');
             setClosing(lead);
           }}
         />
