@@ -7,6 +7,7 @@ import {
   TRAINING_WORKBOOK_SHEETS,
   WORKBOOK_KEYS,
   appendStageComment,
+  bestLeadHeaderRow,
   isLeadHeaderRow,
   normalizeStatus,
   nowIso,
@@ -47,6 +48,7 @@ const SYSTEM_TITLES = new Set([
 
 const a1 = (sheet, range) => {
   const quoted = /[^A-Za-z0-9_]/.test(sheet) ? `'${sheet.replace(/'/g, "''")}'` : sheet;
+  if (!range) return quoted;
   return `${quoted}!${range}`;
 };
 
@@ -546,7 +548,7 @@ const listLeadSheetNames = async (existingTitles) => {
 };
 
 const leadObjectsFromSheet = async (sheetName) => {
-  const values = await getValues(a1(sheetName, 'A:AZ'), salesId());
+  const values = await getValues(a1(sheetName), salesId());
   return rowsToObjects(values, LEAD_HEADERS).map((lead) => ({
     ...lead,
     Status: normalizeStatus(lead.Status),
@@ -573,14 +575,9 @@ export const getLeadsFromSheet = async (sheetName) => {
     const all = await mock.mockGetLeads();
     return all.filter((lead) => sameLeadSheetName(lead._sheet, wanted));
   }
-  try {
-    return await leadObjectsFromSheet(wanted);
-  } catch (error) {
-    const titles = new Set(sheetTitles(await getSpreadsheet({ spreadsheetId: salesId() })));
-    const title = resolveLeadTabTitle(wanted, titles);
-    if (!title || title === wanted) throw error;
-    return leadObjectsFromSheet(title);
-  }
+  const titles = new Set(sheetTitles(await getSpreadsheet({ spreadsheetId: salesId() })));
+  const title = resolveLeadTabTitle(wanted, titles) || wanted;
+  return leadObjectsFromSheet(title);
 };
 
 export const getLeadSheets = async () => {
@@ -635,7 +632,7 @@ export const loadCrmSnapshot = async () => {
     classifyLeadSheets(titleSet, settingsRows, headerByTitle)
   );
   const dataRanges = [
-    ...leadSheets.map((title) => a1(title, 'A:Z')),
+    ...leadSheets.map((title) => a1(title)),
     ...salesExtras.map((title) => a1(title, 'A:Z')),
   ];
   const dataRows = dataRanges.length
@@ -714,8 +711,7 @@ export const getLeads = async () => {
   return snapshot.leads;
 };
 
-const leadHeaderRowFromValues = (values = []) =>
-  values.find((row) => isLeadHeaderRow(row)) || values[0] || LEAD_HEADERS;
+const leadHeaderRowFromValues = (values = []) => bestLeadHeaderRow(values, LEAD_HEADERS);
 
 export const addLead = async (lead) => {
   if (isDemoMode()) return mock.mockAddLead(lead);
@@ -725,7 +721,7 @@ export const addLead = async (lead) => {
   if (!titles.has(sheetName)) {
     await ensureSheetWithHeaders(titles, sheetName, LEAD_HEADERS, undefined, salesId());
   }
-  const values = await getValues(a1(sheetName, 'A:AZ'), salesId());
+  const values = await getValues(a1(sheetName), salesId());
   const headerRow = leadHeaderRowFromValues(values);
   const existing = rowsToObjects(values, LEAD_HEADERS);
   const nextNo =
@@ -736,7 +732,7 @@ export const addLead = async (lead) => {
     _sheet: sheetName,
     Executive: String(lead.Executive || '').trim() || sheetName,
   };
-  const row = objectToRowForHeaderRow(payload, headerRow, [], LEAD_HEADERS);
+  const row = objectToRowForHeaderRow(payload, headerRow, [], LEAD_HEADERS, ['Contact Number']);
   const lastCol = columnLetter(Math.max(headerRow.length, row.length, 1));
   await appendValues(a1(sheetName, `A:${lastCol}`), [row], salesId());
   return { ...payload, _row: values.length + 1 };
@@ -754,12 +750,12 @@ export const updateLead = async (lead, patch) => {
     Status: written.Status !== undefined ? written.Status : normalizeStatus(lead.Status),
   };
   const blocks = await batchGetValues(
-    [a1(sheetName, '1:5'), a1(sheetName, `${lead._row}:${lead._row}`)],
+    [a1(sheetName, '1:40'), a1(sheetName, `${lead._row}:${lead._row}`)],
     salesId()
   );
   const headerRow = leadHeaderRowFromValues(blocks[0] || []);
   const existingRow = blocks[1]?.[0] || [];
-  const row = objectToRowForHeaderRow(written, headerRow, existingRow, LEAD_HEADERS);
+  const row = objectToRowForHeaderRow(written, headerRow, existingRow, LEAD_HEADERS, ['Contact Number']);
   const lastCol = columnLetter(Math.max(headerRow.length, row.length, existingRow.length, 1));
   await updateValues(a1(sheetName, `A${lead._row}:${lastCol}${lead._row}`), [row], salesId());
   return next;

@@ -39,7 +39,7 @@ export default function GoogleLoginButton() {
               disabled={busy}
               className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-60"
             >
-              {busy && !demo ? 'Connecting…' : 'Connect Google'}
+              {busy && !demo ? 'Connecting…' : 'Sign in with Google'}
             </button>
           </div>
 

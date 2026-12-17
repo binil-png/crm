@@ -4,7 +4,7 @@ import { getConfig, saveConfig } from '../../services/googleApi';
 
 export default function SetupScreen({ onSaved }) {
   const existing = getConfig();
-  const [choice, setChoice] = useState('');
+  const [choice, setChoice] = useState('google');
   const [clientId, setClientId] = useState(existing.clientId);
   const [apiKey, setApiKey] = useState(existing.apiKey);
   const [configSpreadsheetId, setConfigSpreadsheetId] = useState(existing.configSpreadsheetId);
@@ -44,7 +44,9 @@ export default function SetupScreen({ onSaved }) {
     <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
       <div className="w-full max-w-3xl rounded-lg border border-slate-200 bg-white p-6">
         <h1 className="text-xl font-semibold">Sheets CRM</h1>
-        <p className="mt-1 text-sm text-slate-500">Choose a data source.</p>
+        <p className="mt-1 text-sm text-slate-500">
+          Enter the Google Client ID to show Sign in with Google. Sheet IDs can load after you sign in.
+        </p>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <button
@@ -131,7 +133,7 @@ export default function SetupScreen({ onSaved }) {
               placeholder="primary"
             />
             <button type="button" onClick={saveGoogle} className="mt-5 rounded bg-slate-900 px-4 py-2 text-white">
-              Connect Google
+              Save and show Sign in with Google
             </button>
           </div>
         ) : null}

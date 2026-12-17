@@ -13,8 +13,7 @@ if (new URLSearchParams(window.location.search).get('demo') === '1') {
 
 function Root() {
   const [config, setConfig] = useState(getConfig);
-  const needsSetup =
-    !config.demoMode && (!config.clientId || !config.spreadsheetId || !config.trainingSpreadsheetId);
+  const needsSetup = !config.demoMode && !config.clientId;
 
   if (needsSetup) {
     return <SetupScreen onSaved={setConfig} />;

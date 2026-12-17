@@ -684,13 +684,17 @@ const SHEET_DATE_HEADERS = new Set(['Date', 'Scheduled Date']);
 
 export const toSheetDateValue = (value) => {
   if (value == null || value === '') return '';
+  const raw = String(value).trim();
+  if (raw.startsWith('=')) return raw;
   const date = value instanceof Date ? value : parseSheetDate(value);
   if (!date || Number.isNaN(date.getTime())) return String(value);
-  const isoDate = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  if (!hasClockTime(value) && !(value instanceof Date && (date.getHours() || date.getMinutes()))) {
-    return isoDate;
+  const timed =
+    hasClockTime(value) || (value instanceof Date && (date.getHours() || date.getMinutes() || date.getSeconds()));
+  if (timed) {
+    const text = formatDdMmYyyyHm(date);
+    return text.startsWith("'") ? text : `'${text}`;
   }
-  return `${isoDate} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `=DATE(${date.getFullYear()},${date.getMonth() + 1},${date.getDate()})`;
 };
 
 export const getLeadScheduleAt = (lead) => {
@@ -844,7 +848,21 @@ const HEADER_ALIASES = {
   'Sl No': ['s no', 'si no', 'serial no', 'slno', 'sno'],
   Executive: ['attended executive', 'attended by', 'sales executive'],
   Date: ['lead date', 'created date', 'entry date'],
-  'Customer Name': ['client name', 'doctor name', 'name'],
+  'Customer Name': [
+    'client name',
+    'doctor name',
+    'name',
+    'dr name',
+    'patient name',
+    'lead name',
+    'full name',
+    'clinic name',
+    'name of customer',
+    'name of doctor',
+    'name of the doctor',
+    'doctors name',
+    'doctor s name',
+  ],
   'Email ID': ['email', 'email address', 'mail id', 'e mail'],
   'Contact Number': [
     'contact no',
@@ -862,7 +880,19 @@ const HEADER_ALIASES = {
   Specialization: ['specialisation', 'specialty', 'speciality'],
   Status: ['lead status'],
   Comments: ['comment', 'notes'],
-  'Scheduled Date': ['schedule date', 'scheduled time', 'follow up date', 'followup date', 'callback date'],
+  'Scheduled Date': [
+    'schedule date',
+    'scheduled time',
+    'follow up date',
+    'followup date',
+    'callback date',
+    'scheduled',
+    'follow up',
+    'next follow up',
+    'appointment date',
+    'call date',
+    'demo date',
+  ],
 };
 
 const headerMatches = (cell, header) => {
@@ -894,9 +924,67 @@ export const isLeadHeaderRow = (row = []) => {
   return hasName && hasStatus;
 };
 
+const headerMatchCount = (row = [], headers = []) => {
+  if (!row.length || !headers.length) return 0;
+  const used = new Set();
+  let hits = 0;
+  headers.forEach((header) => {
+    const index = findHeaderColumn(row, header, used);
+    if (index < 0) return;
+    used.add(index);
+    hits += 1;
+  });
+  return hits;
+};
+
+const findLeadHeaderIndex = (rows = [], headers = []) => {
+  const limit = Math.min(rows.length, 40);
+  let bestIndex = -1;
+  let bestScore = 2;
+  for (let index = 0; index < limit; index += 1) {
+    const row = rows[index] || [];
+    let score = headerMatchCount(row, headers);
+    if (isLeadHeaderRow(row)) score += 5;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  }
+  return bestIndex;
+};
+
+export const bestLeadHeaderRow = (values = [], headers = LEAD_HEADERS) => {
+  const index = findLeadHeaderIndex(values, headers);
+  if (index >= 0) return values[index] || headers;
+  return values[0] || headers;
+};
+
+const exactNameKey = (key) => ['dr', 'dr.', 'doctor'].includes(String(key || '').toLowerCase().trim());
+
+const unnamedLeadName = (lead) => {
+  const direct = String(lead?.['Customer Name'] || '').trim();
+  if (direct) return direct;
+  for (const [key, value] of Object.entries(lead || {})) {
+    if (key.startsWith('_')) continue;
+    const label = key.toLowerCase();
+    const exact = exactNameKey(key);
+    if (!exact && !/name|doctor|patient|clinic|customer|client/.test(label)) continue;
+    if (!exact && /source|user|sheet|file|status|number|email|date|remark/.test(label)) continue;
+    const text = String(value || '').trim();
+    if (text) return text;
+  }
+  return '';
+};
+
+const rowSearchText = (row = []) =>
+  row
+    .map((cell) => String(cell ?? '').replace(/[\u200b\u200c\u200d\ufeff\u00a0]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ');
+
 export const rowsToObjects = (rows = [], headers = []) => {
   if (!rows.length) return [];
-  const headerIndex = rows.findIndex((row) => looksLikeHeader(row, headers) || isLeadHeaderRow(row));
+  const headerIndex = findLeadHeaderIndex(rows, headers);
   const start = headerIndex >= 0 ? headerIndex + 1 : 0;
   const headerRow = headerIndex >= 0 ? rows[headerIndex] : [];
   const indexes = columnIndexesForHeaders(headerRow, headers);
@@ -909,6 +997,23 @@ export const rowsToObjects = (rows = [], headers = []) => {
       const index = indexes[col];
       obj[header] = index >= 0 ? row[index] ?? '' : '';
     });
+    if (headerRow.length) {
+      const taken = new Set(indexes.filter((index) => index >= 0));
+      headerRow.forEach((label, index) => {
+        if (taken.has(index)) return;
+        const key = String(label || '').trim();
+        if (!key || Object.prototype.hasOwnProperty.call(obj, key)) return;
+        const cell = row[index] ?? '';
+        if (String(cell).trim() === '') return;
+        obj[key] = cell;
+      });
+    }
+    const searchText = rowSearchText(row);
+    if (searchText) obj._searchText = searchText;
+    if (!String(obj['Customer Name'] || '').trim()) {
+      const display = unnamedLeadName(obj);
+      if (display) obj['Customer Name'] = display;
+    }
     objects.push(obj);
   }
   return objects;
@@ -920,19 +1025,30 @@ export const objectToRowForHeaderRow = (
   obj = {},
   headerRow = [],
   existingRow = [],
-  knownHeaders = []
+  knownHeaders = [],
+  textHeaders = []
 ) => {
   const labels = headerRow.length ? headerRow : knownHeaders;
   const fields = knownHeaders.length ? knownHeaders : labels;
   const indexes = columnIndexesForHeaders(headerRow.length ? headerRow : [], fields);
   const row = Array.from({ length: Math.max(labels.length, existingRow.length) }, (_, index) => existingRow[index] ?? '');
+  const textSet = new Set(textHeaders);
   fields.forEach((header, col) => {
     if (!Object.prototype.hasOwnProperty.call(obj, header)) return;
     const index = indexes[col];
     if (index < 0) return;
     while (row.length <= index) row.push('');
     const cell = obj[header] ?? '';
-    row[index] = SHEET_DATE_HEADERS.has(header) && cell !== '' ? toSheetDateValue(cell) : cell;
+    if (SHEET_DATE_HEADERS.has(header) && cell !== '') {
+      row[index] = toSheetDateValue(cell);
+      return;
+    }
+    if (textSet.has(header) && cell !== '') {
+      const text = String(cell);
+      row[index] = text.startsWith("'") ? text : `'${text}`;
+      return;
+    }
+    row[index] = cell;
   });
   return row;
 };
@@ -1333,6 +1449,36 @@ export const removeStageComment = (existing, num) => {
 };
 
 export const leadKey = (lead) => `${lead._sheet || ''}#${lead._row || lead['Sl No']}`;
+
+export const leadDisplayName = (lead) => unnamedLeadName(lead);
+
+const searchDigits = (value) => String(value || '').replace(/\D/g, '');
+
+const normalizeSearchText = (value) =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/[\u200b\u200c\u200d\ufeff\u00a0]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const compactSearchText = (value) => normalizeSearchText(value).replace(/[^a-z0-9]+/g, '');
+
+export const leadMatchesSearch = (lead, query) => {
+  const needle = normalizeSearchText(query);
+  if (!needle) return true;
+  const parts = [leadDisplayName(lead), lead?._searchText];
+  Object.entries(lead || {}).forEach(([key, value]) => {
+    if (key.startsWith('_') || value == null) return;
+    parts.push(String(value));
+  });
+  const haystack = normalizeSearchText(parts.join(' '));
+  if (haystack.includes(needle)) return true;
+  const compactNeedle = compactSearchText(needle);
+  if (compactNeedle.length >= 3 && compactSearchText(haystack).includes(compactNeedle)) return true;
+  const needleDigits = searchDigits(needle);
+  if (needleDigits.length < 4) return false;
+  return searchDigits(haystack).includes(needleDigits);
+};
 
 export const leadExecutiveName = (lead) => String(lead?._sheet || '').trim();
 

@@ -26,6 +26,27 @@ import {
 const replaceLead = (leads, next) =>
   leads.map((lead) => (leadKey(lead) === leadKey(next) ? next : lead));
 
+const sheetTitleKey = (value) => String(value || '').trim().toLowerCase();
+
+const pendingLeadsMissingFrom = (current = [], fetched = []) => {
+  const fetchedKeys = new Set(fetched.map(leadKey));
+  const fetchedIdentity = new Set(
+    fetched.map((lead) => `${sheetTitleKey(lead._sheet)}#${String(lead['Sl No'] || '').trim()}`)
+  );
+  return current.filter((lead) => {
+    if (!lead._pendingSync) return false;
+    if (fetchedKeys.has(leadKey(lead))) return false;
+    const serial = String(lead['Sl No'] || '').trim();
+    if (serial && fetchedIdentity.has(`${sheetTitleKey(lead._sheet)}#${serial}`)) return false;
+    return true;
+  });
+};
+
+const withPendingLeads = (current = [], fetched = []) => {
+  const pending = pendingLeadsMissingFrom(current, fetched);
+  return pending.length ? [...pending, ...fetched] : fetched;
+};
+
 const countLeadsBySheet = (leads = []) => {
   const map = {};
   leads.forEach((lead) => {
@@ -98,7 +119,7 @@ export const useCrmStore = create((set, get) => ({
           }
           const fetchedTitle = String(rows[0]?._sheet || focused).trim();
           set({
-            leads: rows,
+            leads: withPendingLeads(get().leads, rows),
             leadCountsBySheet: upsertSheetCount(get().leadCountsBySheet, fetchedTitle, rows.length),
             loading: false,
             syncing: false,
@@ -129,7 +150,7 @@ export const useCrmStore = create((set, get) => ({
           return;
         }
         set({
-          leads: snapshot.leads,
+          leads: withPendingLeads(get().leads, snapshot.leads),
           leadSheets: snapshot.leadSheets,
           leadCountsBySheet: countLeadsBySheet(snapshot.leads),
           clients: snapshot.clients,
@@ -186,7 +207,7 @@ export const useCrmStore = create((set, get) => ({
         nextSheets.push(title);
       });
       set({
-        leads: rows,
+        leads: withPendingLeads(get().leads, rows),
         leadSheets: nextSheets,
         leadCountsBySheet: upsertSheetCount(get().leadCountsBySheet, fetchedTitle, rows.length),
         focusedLeadSheet: fetchedTitle,
@@ -204,7 +225,7 @@ export const useCrmStore = create((set, get) => ({
   },
 
   createLead: async (payload) => {
-    const lead = await sheets.addLead({
+    const saved = await sheets.addLead({
       Executive: payload.Executive || payload._sheet,
       Date: payload.Date || formatDdMmYyyy(new Date()),
       'Customer Name': payload['Customer Name'],
@@ -223,14 +244,10 @@ export const useCrmStore = create((set, get) => ({
       'Scheduled Date': payload['Scheduled Date'] || '',
       _sheet: String(payload._sheet || payload.Executive || '').trim(),
     });
+    const lead = { ...saved, _pendingSync: true };
     const sheetName = String(lead._sheet || '').trim();
-    const focused = String(get().focusedLeadSheet || '').trim();
-    const keepFocused =
-      focused && sheetName && focused.toLowerCase() !== sheetName.toLowerCase();
     const current = get().leads;
-    const nextLeads = keepFocused
-      ? current
-      : [lead, ...current.filter((item) => leadKey(item) !== leadKey(lead))];
+    const nextLeads = [lead, ...current.filter((item) => leadKey(item) !== leadKey(lead))];
     const previousCount = Object.entries(get().leadCountsBySheet || {}).find(
       ([key]) => key.toLowerCase() === sheetName.toLowerCase()
     );
@@ -294,6 +311,7 @@ export const useCrmStore = create((set, get) => ({
       .join(',');
     const title = `Software demo - ${lead['Customer Name']}`;
     let event;
+    let calendarError = '';
     try {
       event = await createCalendarEvent({
         title,
@@ -308,14 +326,15 @@ export const useCrmStore = create((set, get) => ({
         calendarId: owner.calendarId,
       });
     } catch (error) {
-      const detail = String(error.message || '').trim();
-      throw new Error(
-        `Could not add this demo to ${owner.name || owner.email || 'the executive'}'s Google Calendar (${owner.calendarId}). ${detail}`
-      );
+      calendarError = String(error.message || '').trim();
     }
     let meetLink = eventMeetLink(event);
     if (!meetLink) {
-      meetLink = await createGoogleMeetLink({ title, start: startDate, end: endDate });
+      try {
+        meetLink = await createGoogleMeetLink({ title, start: startDate, end: endDate });
+      } catch (error) {
+        if (!calendarError) calendarError = String(error.message || '').trim();
+      }
     }
     const scheduled = formatDdMmYyyyHm(startDate);
     const meetNote = meetLink ? ` Google Meet: ${meetLink}` : '';
@@ -354,6 +373,11 @@ export const useCrmStore = create((set, get) => ({
       'Scheduled Date': scheduled,
       Comments: comments,
     });
+    if (calendarError) {
+      throw new Error(
+        `Demo saved on the lead, but Google Calendar could not be updated for ${owner.name || owner.email || 'the executive'} (${owner.calendarId}). ${calendarError}`
+      );
+    }
     return {
       lead: saved,
       meetLink,

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, GripVertical, PanelRight, Plus } from 'lucide-react';
+import { CalendarDays, Check, GripVertical, PanelRight, Plus, Table2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuth } from '../../context/AuthContext';
 import { useCrmStore } from '../../store/crmStore';
@@ -25,6 +25,7 @@ import {
   isBookedSoftwareDemo,
   isCompletedLead,
   leadKey,
+  leadMatchesSearch,
   mapStagesToStatus,
   normalizeTrainingStatus,
   normalizeUserType,
@@ -40,6 +41,7 @@ import LeadModal from './LeadModal';
 import SalesCloseModal from './SalesCloseModal';
 import CallScheduleSidebar from './CallScheduleSidebar';
 import DemoScheduleSidebar from './DemoScheduleSidebar';
+import SalesScheduleCalendar from './SalesScheduleCalendar';
 import TrainingDropBox from './TrainingDropBox';
 import ScheduleDateTimeFields from './ScheduleDateTimeFields';
 import DatePickerField from '../shared/DatePickerField';
@@ -94,6 +96,7 @@ export default function LeadKanban() {
     clients,
     updateLead,
     scheduleCall,
+    scheduleSoftwareDemo,
     completeCall,
     users,
     loadLeadsFromSheet,
@@ -108,6 +111,7 @@ export default function LeadKanban() {
       clients: state.clients,
       updateLead: state.updateLead,
       scheduleCall: state.scheduleCall,
+      scheduleSoftwareDemo: state.scheduleSoftwareDemo,
       completeCall: state.completeCall,
       users: state.users,
       loadLeadsFromSheet: state.loadLeadsFromSheet,
@@ -131,8 +135,9 @@ export default function LeadKanban() {
   const [creating, setCreating] = useState(false);
   const [statusBusy, setStatusBusy] = useState('');
   const [tableError, setTableError] = useState('');
+  const [boardView, setBoardView] = useState('table');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState('calls');
+  const [drawerTab, setDrawerTab] = useState('demos');
   const [dropBusy, setDropBusy] = useState(false);
   const [sheetBusy, setSheetBusy] = useState(false);
   const skipRowClick = useRef(false);
@@ -316,22 +321,21 @@ export default function LeadKanban() {
 
   const visible = useMemo(() => {
     const groupStatuses = STATUS_GROUPS[group] || PIPELINE_STATUSES;
-    const needle = query.trim().toLowerCase();
+    const needle = query.trim();
+    const wantedSheet = sheet === 'All' ? '' : sheet.trim().toLowerCase();
     return leads
       .filter((lead) => {
+        if (needle) return leadMatchesSearch(lead, needle);
+        if (wantedSheet && String(lead._sheet || '').trim().toLowerCase() !== wantedSheet) return false;
         const bucket = statusFilterBucket(lead.Status);
         if (status !== 'All' && bucket !== status && !statusesMatch(status, lead.Status)) return false;
         if (status === 'All' && group !== 'All' && !groupStatuses.includes(bucket)) return false;
         if (source !== 'All' && lead.Source !== source) return false;
-        if (!needle) return true;
-        return [lead['Customer Name'], lead['Email ID'], lead['Contact Number'], lead.Comments, lead._sheet, lead.Executive]
-          .join(' ')
-          .toLowerCase()
-          .includes(needle);
+        return true;
       })
       .map((lead) => ({
         lead,
-        rank: tableTopRank(lead),
+        rank: needle ? 0 : tableTopRank(lead),
         time: parseSheetDate(lead.Date)?.getTime() || 0,
         row: Number(lead._row) || Number(lead['Sl No']) || 0,
       }))
@@ -341,7 +345,7 @@ export default function LeadKanban() {
         return right.row - left.row;
       })
       .map((item) => item.lead);
-  }, [leads, group, status, source, query]);
+  }, [leads, group, status, source, query, sheet]);
 
   const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
@@ -377,6 +381,30 @@ export default function LeadKanban() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5" role="group" aria-label="Leads view">
+            <button
+              type="button"
+              onClick={() => setBoardView('table')}
+              aria-pressed={boardView === 'table'}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm ${
+                boardView === 'table' ? 'bg-slate-900 text-white' : 'text-slate-600'
+              }`}
+            >
+              <Table2 size={15} />
+              Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setBoardView('calendar')}
+              aria-pressed={boardView === 'calendar'}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm ${
+                boardView === 'calendar' ? 'bg-slate-900 text-white' : 'text-slate-600'
+              }`}
+            >
+              <CalendarDays size={15} />
+              Calendar
+            </button>
+          </div>
           {privileges.canAddLead ? (
             <button
               type="button"
@@ -484,6 +512,17 @@ export default function LeadKanban() {
 
       {tableError ? <p className="mb-3 rounded bg-rose-50 p-2 text-sm text-rose-700">{tableError}</p> : null}
 
+      {boardView === 'calendar' ? (
+        <SalesScheduleCalendar
+          leads={visible}
+          allLeads={leads}
+          canEdit={privileges.canEditLead}
+          onOpenLead={openLead}
+          scheduleCall={scheduleCall}
+          scheduleSoftwareDemo={scheduleSoftwareDemo}
+          updateLead={updateLead}
+        />
+      ) : (
       <div className="w-full min-w-0">
       <div className="max-h-[calc(100vh-13rem)] w-full min-w-0 overflow-x-auto overflow-y-auto rounded border border-slate-300 bg-white">
         <table className="w-max min-w-full border-collapse text-left text-sm">
@@ -554,6 +593,7 @@ export default function LeadKanban() {
         </div>
       </div>
       </div>
+      )}
 
       <Drawer
         title="Schedule"
@@ -566,28 +606,6 @@ export default function LeadKanban() {
       >
         <div>
           <div className="mb-4 flex flex-wrap gap-2">
-            {privileges.canPassToTraining ? (
-              <button
-                type="button"
-                onClick={() => setDrawerTab('training')}
-                className={`rounded px-3 py-1.5 text-sm ${
-                  drawerView === 'training' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white'
-                }`}
-              >
-                Training
-                {readyToPassCount ? ` (${readyToPassCount})` : ''}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setDrawerTab('calls')}
-              className={`rounded px-3 py-1.5 text-sm ${
-                drawerView === 'calls' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white'
-              }`}
-            >
-              Call schedule
-              {overdueCount ? ` (${overdueCount})` : ''}
-            </button>
             <button
               type="button"
               onClick={() => setDrawerTab('demos')}
@@ -598,6 +616,28 @@ export default function LeadKanban() {
               Scheduled demos
               {demoCount ? ` (${demoCount})` : ''}
             </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('calls')}
+              className={`rounded px-3 py-1.5 text-sm ${
+                drawerView === 'calls' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white'
+              }`}
+            >
+              Call schedules
+              {overdueCount ? ` (${overdueCount})` : ''}
+            </button>
+            {privileges.canPassToTraining ? (
+              <button
+                type="button"
+                onClick={() => setDrawerTab('training')}
+                className={`rounded px-3 py-1.5 text-sm ${
+                  drawerView === 'training' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white'
+                }`}
+              >
+                Trainings
+                {readyToPassCount ? ` (${readyToPassCount})` : ''}
+              </button>
+            ) : null}
           </div>
           {drawerView === 'training' ? <TrainingDropBox leads={leads} onBusyChange={setDropBusy} /> : null}
           {drawerView === 'calls' ? (
@@ -629,6 +669,7 @@ export default function LeadKanban() {
           user={user}
           directory={directory}
           leadSheets={sheetOptions.length ? sheetOptions : leadSheets}
+          activeSheet={sheet}
           executives={executives}
           onClose={() => setCreating(false)}
           onCreate={async (payload) => {
@@ -865,10 +906,11 @@ function ScheduleStamp({ lead, canEdit, onComplete }) {
   );
 }
 
-function CreateLeadModal({ user, directory, leadSheets, executives, onClose, onCreate }) {
+function CreateLeadModal({ user, directory, leadSheets, activeSheet, executives, onClose, onCreate }) {
   const preferred = String(directory?.sheetName || '').trim();
+  const viewing = activeSheet && activeSheet !== 'All' && leadSheets.includes(activeSheet) ? activeSheet : '';
   const defaultSheet =
-    (preferred && leadSheets.includes(preferred) ? preferred : leadSheets[0]) || 'ANWAR';
+    viewing || (preferred && leadSheets.includes(preferred) ? preferred : leadSheets[0]) || 'ANWAR';
   const [form, setForm] = useState({
     _sheet: defaultSheet,
     Executive: defaultSheet,

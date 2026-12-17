@@ -96,7 +96,7 @@ export default function TrainingDropBox({ leads, onBusyChange }) {
       <div className="mb-3 flex items-start gap-2">
         <GraduationCap size={18} className="mt-0.5 text-sky-700" />
         <div>
-          <h3 className="text-sm font-semibold">Training</h3>
+          <h3 className="text-sm font-semibold">Trainings</h3>
         </div>
       </div>
 

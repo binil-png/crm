@@ -72,7 +72,7 @@ export default function CallScheduleSidebar({
   return (
     <aside className="rounded-lg border border-slate-300 bg-white p-3 shadow-sm">
       <div className="mb-3">
-        <h3 className="text-sm font-semibold">Call schedule</h3>
+        <h3 className="text-sm font-semibold">Call schedules</h3>
         <p className="text-xs text-slate-500">
           {scheduledCount === 1 ? '1 open lead with a time' : `${scheduledCount} open leads with a time`}
         </p>
