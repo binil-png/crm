@@ -122,9 +122,9 @@ export default function LeadKanban() {
   );
   const [group, setGroup] = useState('All');
   const [status, setStatus] = useState('All');
-  const [sheet, setSheet] = useState('All');
   const mySheet = String(directory?.sheetName || '').trim();
-  const defaultedSheet = useRef(false);
+  const defaultedSheet = useRef(Boolean(mySheet));
+  const [sheet, setSheet] = useState(mySheet || 'All');
   const [source, setSource] = useState('All');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -147,21 +147,30 @@ export default function LeadKanban() {
     const names = [];
     const seen = new Set();
     const fromUsers = (users || []).map((row) => String(row['Sheet Name'] || row.sheetName || '').trim());
-    [...leadSheets, ...leads.map((lead) => lead._sheet), ...fromUsers].forEach((name) => {
+    [...leadSheets, ...leads.map((lead) => lead._sheet), ...fromUsers, mySheet].forEach((name) => {
       const title = String(name || '').trim();
-      if (!title || seen.has(title)) return;
-      seen.add(title);
+      if (!title) return;
+      const key = title.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
       names.push(title);
     });
     return names.sort((a, b) => a.localeCompare(b));
-  }, [leadSheets, leads, users]);
+  }, [leadSheets, leads, users, mySheet]);
 
   useEffect(() => {
-    if (defaultedSheet.current || privileges.leadOrAdmin) return;
-    if (!mySheet || !sheetOptions.includes(mySheet)) return;
-    setSheet(mySheet);
-    defaultedSheet.current = true;
-  }, [mySheet, sheetOptions, privileges.leadOrAdmin]);
+    if (!mySheet) return;
+    const matched =
+      sheetOptions.find((name) => String(name).trim().toLowerCase() === mySheet.toLowerCase()) || mySheet;
+    if (!defaultedSheet.current) {
+      setSheet(matched);
+      defaultedSheet.current = true;
+      return;
+    }
+    if (sheet !== 'All' && sheet !== matched && sheet.toLowerCase() === matched.toLowerCase()) {
+      setSheet(matched);
+    }
+  }, [mySheet, sheetOptions, sheet]);
 
   useEffect(() => {
     if (leadSheets.length) return;
