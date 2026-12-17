@@ -181,9 +181,14 @@ const batchGetValues = async (ranges, spreadsheetId = salesId()) => {
   return (data.valueRanges || []).map((item) => item.values || []);
 };
 
+const rowNumberFromUpdatedRange = (updatedRange = '') => {
+  const match = String(updatedRange).match(/![A-Z]+(\d+)/i);
+  return match ? Number(match[1]) : 0;
+};
+
 const appendValues = async (range, values, spreadsheetId = salesId()) => {
   if (useGapiSheets()) {
-    await gapiCall(() =>
+    const response = await gapiCall(() =>
       window.gapi.client.sheets.spreadsheets.values.append({
         spreadsheetId,
         range,
@@ -192,9 +197,9 @@ const appendValues = async (range, values, spreadsheetId = salesId()) => {
         resource: { values },
       })
     );
-    return;
+    return response.result || {};
   }
-  await googleFetch(
+  return googleFetch(
     `${sheetUrl(`/values/${encodeURIComponent(range)}:append`, spreadsheetId)}?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     { method: 'POST', body: JSON.stringify({ values }) }
   );
@@ -734,8 +739,9 @@ export const addLead = async (lead) => {
   };
   const row = objectToRowForHeaderRow(payload, headerRow, [], LEAD_HEADERS, ['Contact Number']);
   const lastCol = columnLetter(Math.max(headerRow.length, row.length, 1));
-  await appendValues(a1(sheetName, `A:${lastCol}`), [row], salesId());
-  return { ...payload, _row: values.length + 1 };
+  const appended = await appendValues(a1(sheetName, `A:${lastCol}`), [row], salesId());
+  const appendedRow = rowNumberFromUpdatedRange(appended?.updates?.updatedRange || appended?.updatedRange);
+  return { ...payload, _row: appendedRow || values.length + 1 };
 };
 
 export const updateLead = async (lead, patch) => {

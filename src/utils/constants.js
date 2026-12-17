@@ -851,75 +851,112 @@ const HEADER_ALIASES = {
   'Customer Name': [
     'client name',
     'doctor name',
-    'name',
     'dr name',
     'patient name',
     'lead name',
     'full name',
-    'clinic name',
     'name of customer',
     'name of doctor',
     'name of the doctor',
     'doctors name',
     'doctor s name',
+    'name',
   ],
   'Email ID': ['email', 'email address', 'mail id', 'e mail'],
   'Contact Number': [
     'contact no',
-    'phone',
     'phone number',
     'phone no',
-    'mobile',
     'mobile number',
     'mobile no',
     'whatsapp',
+    'phone',
+    'mobile',
     'contact',
   ],
   'Source(Remarks)': ['source remarks', 'source remark', 'source details'],
   Language: ['lang'],
   Specialization: ['specialisation', 'specialty', 'speciality'],
   Status: ['lead status'],
-  Comments: ['comment', 'notes'],
+  Comments: ['comment'],
   'Scheduled Date': [
     'schedule date',
     'scheduled time',
     'follow up date',
     'followup date',
     'callback date',
-    'scheduled',
-    'follow up',
     'next follow up',
     'appointment date',
-    'call date',
-    'demo date',
   ],
 };
 
-const headerMatches = (cell, header) => {
+const exactHeaderMatch = (cell, header) => {
   const wanted = headerKey(header);
   const key = headerKey(cell);
   if (!wanted || !key) return false;
-  if (key === wanted || compactHeaderKey(cell) === compactHeaderKey(header)) return true;
-  return (HEADER_ALIASES[header] || []).some((alias) => key === headerKey(alias) || compactHeaderKey(cell) === compactHeaderKey(alias));
+  return key === wanted || compactHeaderKey(cell) === compactHeaderKey(header);
 };
 
-const findHeaderColumn = (headerRow = [], header, used = new Set()) =>
-  headerRow.findIndex((cell, index) => !used.has(index) && headerMatches(cell, header));
+const aliasHeaderMatch = (cell, header) => {
+  const key = headerKey(cell);
+  if (!key) return false;
+  return (HEADER_ALIASES[header] || []).some(
+    (alias) => key === headerKey(alias) || compactHeaderKey(cell) === compactHeaderKey(alias)
+  );
+};
+
+const headerMatches = (cell, header) => exactHeaderMatch(cell, header) || aliasHeaderMatch(cell, header);
+
+const findHeaderColumn = (headerRow = [], header, used = new Set(), matcher = headerMatches) =>
+  headerRow.findIndex((cell, index) => !used.has(index) && matcher(cell, header));
+
+const exactNameKey = (key) => ['dr', 'dr.', 'doctor'].includes(String(key || '').toLowerCase().trim());
+
+const looksLikeNameHeader = (cell) => {
+  const key = headerKey(cell);
+  if (!key) return false;
+  if (exactNameKey(cell) || exactNameKey(key)) return true;
+  if (!/name|doctor|patient|clinic|customer|client/.test(key)) return false;
+  if (/source|user|sheet|file|status|number|email|date|remark/.test(key)) return false;
+  return true;
+};
+
+const assignFallbackColumn = (headerRow, indexes, headers, used, header, matcher) => {
+  const fieldIndex = headers.indexOf(header);
+  if (fieldIndex < 0 || indexes[fieldIndex] >= 0) return;
+  const index = headerRow.findIndex((cell, col) => !used.has(col) && matcher(cell));
+  if (index < 0) return;
+  indexes[fieldIndex] = index;
+  used.add(index);
+};
 
 const columnIndexesForHeaders = (headerRow = [], headers = []) => {
   if (!headers.length) return [];
   if (!headerRow.length) return headers.map((_, col) => col);
   const used = new Set();
-  return headers.map((header) => {
-    const index = findHeaderColumn(headerRow, header, used);
-    if (index >= 0) used.add(index);
-    return index;
+  const indexes = headers.map(() => -1);
+  headers.forEach((header, i) => {
+    const index = findHeaderColumn(headerRow, header, used, exactHeaderMatch);
+    if (index < 0) return;
+    indexes[i] = index;
+    used.add(index);
   });
+  headers.forEach((header, i) => {
+    if (indexes[i] >= 0) return;
+    const index = findHeaderColumn(headerRow, header, used, aliasHeaderMatch);
+    if (index < 0) return;
+    indexes[i] = index;
+    used.add(index);
+  });
+  assignFallbackColumn(headerRow, indexes, headers, used, 'Customer Name', looksLikeNameHeader);
+  return indexes;
 };
 
 export const isLeadHeaderRow = (row = []) => {
   const keys = row.map((cell) => headerKey(cell));
-  const hasName = keys.some((key) => key === 'customer name' || key === 'client name' || key === 'doctor name');
+  const hasName = keys.some((key) =>
+    ['customer name', 'client name', 'doctor name', 'patient name', 'lead name', 'name'].includes(key)
+  );
   const hasStatus = keys.some((key) => key === 'status' || key === 'lead status');
   return hasName && hasStatus;
 };
@@ -956,10 +993,8 @@ const findLeadHeaderIndex = (rows = [], headers = []) => {
 export const bestLeadHeaderRow = (values = [], headers = LEAD_HEADERS) => {
   const index = findLeadHeaderIndex(values, headers);
   if (index >= 0) return values[index] || headers;
-  return values[0] || headers;
+  return headers;
 };
-
-const exactNameKey = (key) => ['dr', 'dr.', 'doctor'].includes(String(key || '').toLowerCase().trim());
 
 const unnamedLeadName = (lead) => {
   const direct = String(lead?.['Customer Name'] || '').trim();
@@ -1033,12 +1068,9 @@ export const objectToRowForHeaderRow = (
   const indexes = columnIndexesForHeaders(headerRow.length ? headerRow : [], fields);
   const row = Array.from({ length: Math.max(labels.length, existingRow.length) }, (_, index) => existingRow[index] ?? '');
   const textSet = new Set(textHeaders);
-  fields.forEach((header, col) => {
-    if (!Object.prototype.hasOwnProperty.call(obj, header)) return;
-    const index = indexes[col];
+  const writeCell = (header, index, cell) => {
     if (index < 0) return;
     while (row.length <= index) row.push('');
-    const cell = obj[header] ?? '';
     if (SHEET_DATE_HEADERS.has(header) && cell !== '') {
       row[index] = toSheetDateValue(cell);
       return;
@@ -1048,7 +1080,21 @@ export const objectToRowForHeaderRow = (
       row[index] = text.startsWith("'") ? text : `'${text}`;
       return;
     }
-    row[index] = cell;
+    row[index] = cell ?? '';
+  };
+  const written = new Set();
+  fields.forEach((header, col) => {
+    if (!Object.prototype.hasOwnProperty.call(obj, header)) return;
+    const index = indexes[col];
+    writeCell(header, index, obj[header] ?? '');
+    if (index >= 0) written.add(index);
+  });
+  labels.forEach((label, index) => {
+    if (written.has(index)) return;
+    const key = String(label || '').trim();
+    if (!key || key.startsWith('_') || !Object.prototype.hasOwnProperty.call(obj, key)) return;
+    writeCell(key, index, obj[key] ?? '');
+    written.add(index);
   });
   return row;
 };
