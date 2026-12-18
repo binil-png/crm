@@ -198,10 +198,11 @@ export default function SalesScheduleCalendar({
   }, []);
 
   const scheduleLeads = allLeads || leads;
+  const listPool = leads || scheduleLeads;
 
   const events = useMemo(() => {
     const weekEnd = addDays(weekStart, DAY_COUNT);
-    return scheduleLeads.flatMap((lead) => {
+    return listPool.flatMap((lead) => {
       const kind = scheduleKindOf(lead);
       const start = getLeadScheduleAt(lead);
       if (!kind || !start || start < weekStart || start >= weekEnd) return [];
@@ -219,12 +220,11 @@ export default function SalesScheduleCalendar({
         },
       ];
     });
-  }, [scheduleLeads, weekStart, now]);
+  }, [listPool, weekStart, now]);
 
   const listedLeads = useMemo(() => {
     const needle = leadQuery.trim();
-    const pool = scheduleLeads;
-    return pool
+    return listPool
       .filter((lead) => {
         if (isClosedStatus(lead.Status)) return false;
         return leadMatchesSearch(lead, needle);
@@ -238,7 +238,7 @@ export default function SalesScheduleCalendar({
         const row = (Number(b._row) || Number(b['Sl No']) || 0) - (Number(a._row) || Number(a['Sl No']) || 0);
         return row;
       });
-  }, [scheduleLeads, leadQuery]);
+  }, [listPool, leadQuery]);
   const listedWithTime = listedLeads.filter((lead) => getLeadScheduleAt(lead)).length;
 
   const hoverKey = hoverSlot ? `${hoverSlot.dayKey}-${hoverSlot.hour}-${hoverSlot.minute}` : '';

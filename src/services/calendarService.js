@@ -131,34 +131,122 @@ export const eventMeetLink = (event) =>
       ''
   ).trim();
 
-export const createGoogleMeetLink = async ({ title, start, end }) => {
-  if (isDemoMode() || !start || !end) return '';
-  const post = async (token) =>
-    fetch(
-      'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          summary: title || 'Training session',
-          ...toEventTimes(start, end),
-          conferenceData: {
-            createRequest: {
-              requestId: `meet-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-              conferenceSolutionKey: { type: 'hangoutsMeet' },
-            },
-          },
-        }),
-      }
-    );
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const readCalendarError = async (response) => {
+  try {
+    const body = await response.json();
+    return body.error?.message || (typeof body.error === 'string' ? body.error : '') || response.statusText;
+  } catch {
+    return response.statusText || 'Google Calendar request failed.';
+  }
+};
+
+const userCalendarFetch = async (url, options = {}) => {
   const token = await ensureOauthScope('https://www.googleapis.com/auth/calendar.events');
-  if (!token || token === 'demo-token') return '';
-  const response = await post(token);
-  if (!response.ok) return '';
-  const event = await response.json();
-  return eventMeetLink(event);
+  if (!token || token === 'demo-token') {
+    throw new Error('Google Calendar sign-in is required to create a Google Meet.');
+  }
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  if (!response.ok) throw new Error(await readCalendarError(response));
+  if (response.status === 204) return null;
+  return response.json();
+};
+
+const eventUrl = (calendarId, eventId = '') => {
+  const calendar = encodeURIComponent(calendarId || 'primary');
+  const base = `https://www.googleapis.com/calendar/v3/calendars/${calendar}/events`;
+  if (!eventId) return `${base}?conferenceDataVersion=1&sendUpdates=all`;
+  return `${base}/${encodeURIComponent(eventId)}?conferenceDataVersion=1`;
+};
+
+const waitForMeetLink = async (calendarId, event) => {
+  let current = event;
+  let link = eventMeetLink(current);
+  if (link) return { event: current, link };
+  const eventId = current?.id;
+  if (!eventId) return { event: current, link: '' };
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    await delay(400 + attempt * 250);
+    current = await userCalendarFetch(eventUrl(calendarId, eventId), { method: 'GET' });
+    link = eventMeetLink(current);
+    if (link) return { event: current, link };
+    const status = String(current?.conferenceData?.createRequest?.status?.statusCode || '').toLowerCase();
+    if (status && status !== 'pending' && status !== 'success') break;
+  }
+  return { event: current, link: eventMeetLink(current) };
+};
+
+const uniqueCalendars = (calendarId) => {
+  const primary = 'primary';
+  const target = resolveCalendar(calendarId);
+  return [...new Set([target, primary].filter(Boolean))];
+};
+
+export const createMeetCalendarEvent = async ({
+  title,
+  start,
+  end,
+  attendees,
+  attendeeNames,
+  description,
+  calendarId,
+} = {}) => {
+  if (isDemoMode()) {
+    return mock.mockCreateCalendarEvent({ title, start, end, attendees });
+  }
+  if (!start || !end) throw new Error('Set a date and time for the Google Meet.');
+
+  const payload = { title, start, end, attendees, attendeeNames, description };
+  const attempts = [
+    { inviteAttendees: true, withConference: true, sendUpdates: 'all' },
+    { inviteAttendees: false, withConference: true, sendUpdates: 'none' },
+  ];
+  let lastError;
+  for (const target of uniqueCalendars(calendarId)) {
+    for (const attempt of attempts) {
+      try {
+        const event = await userCalendarFetch(
+          `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(target)}/events?conferenceDataVersion=1&sendUpdates=${attempt.sendUpdates}`,
+          {
+            method: 'POST',
+            body: JSON.stringify(buildEventResource({ ...payload, ...attempt })),
+          }
+        );
+        const waited = await waitForMeetLink(target, event);
+        return { ...(waited.event || event), hangoutLink: waited.link || eventMeetLink(event) };
+      } catch (error) {
+        lastError = error;
+        const dropInvite = isAttendeeDelegationError(error) && attempt.inviteAttendees;
+        if (dropInvite) continue;
+        break;
+      }
+    }
+  }
+  throw lastError || new Error('Could not create a Google Meet on Google Calendar.');
+};
+
+export const createGoogleMeetLink = async ({ title, start, end, attendees, attendeeNames, description, calendarId } = {}) => {
+  if (isDemoMode() || !start || !end) return '';
+  try {
+    const event = await createMeetCalendarEvent({
+      title,
+      start,
+      end,
+      attendees,
+      attendeeNames,
+      description,
+      calendarId,
+    });
+    return eventMeetLink(event);
+  } catch {
+    return '';
+  }
 };

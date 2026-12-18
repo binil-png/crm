@@ -442,8 +442,8 @@ export default function LeadModal({ lead, onClose, onCloseDeal, mode = 'full', i
       <div className="rounded border border-indigo-200 bg-white p-3">
         <p className="text-sm font-medium">Schedule software demo</p>
         <p className="text-xs text-slate-500">
-          Creates a Google Meet on {demoOwner.name || demoOwner.email || 'this executive'}'s calendar
-          {demoOwner.calendarId ? ` (${demoOwner.calendarId})` : ''}.
+          Creates a Google Calendar event with Google Meet for {demoOwner.name || demoOwner.email || 'this executive'}
+          {demoOwner.calendarId ? ` (${demoOwner.calendarId})` : ''} and saves the Meet link on the lead.
         </p>
         <div className="mt-2">
           <ScheduleDateTimeFields

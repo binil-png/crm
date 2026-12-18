@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import * as sheets from '../services/sheetsService';
-import { createCalendarEvent, createGoogleMeetLink, eventMeetLink, patchCalendarEvent } from '../services/calendarService';
+import {
+  createCalendarEvent,
+  createGoogleMeetLink,
+  createMeetCalendarEvent,
+  eventMeetLink,
+  patchCalendarEvent,
+} from '../services/calendarService';
 import { sendSoftwareDemoEmail, sendTrainingSessionEmail } from '../services/mailService';
 import { getSpreadsheetStamp } from '../services/driveService';
 import { cancelTimedPush, currentUserEmail, scheduleTimedPush } from '../services/pushNotifications';
@@ -310,39 +316,61 @@ export const useCrmStore = create((set, get) => ({
       .filter(Boolean)
       .join(',');
     const title = `Software demo - ${lead['Customer Name']}`;
+    const attendeeNames = {
+      ...(hasClientEmail ? { [clientEmail.toLowerCase()]: lead['Customer Name'] } : {}),
+      [String(owner.email || '').toLowerCase()]: owner.name || 'Sales',
+    };
+    const description = `Software demo for ${lead['Customer Name']}.`;
     let event;
     let calendarError = '';
     try {
-      event = await createCalendarEvent({
+      event = await createMeetCalendarEvent({
         title,
         start: startDate,
         end: endDate,
         attendees,
-        attendeeNames: {
-          ...(hasClientEmail ? { [clientEmail.toLowerCase()]: lead['Customer Name'] } : {}),
-          [String(owner.email || '').toLowerCase()]: owner.name || 'Sales',
-        },
-        description: `Software demo for ${lead['Customer Name']}.`,
+        attendeeNames,
+        description,
         calendarId: owner.calendarId,
       });
     } catch (error) {
       calendarError = String(error.message || '').trim();
+      try {
+        event = await createCalendarEvent({
+          title,
+          start: startDate,
+          end: endDate,
+          attendees,
+          attendeeNames,
+          description,
+          calendarId: owner.calendarId,
+        });
+      } catch (fallbackError) {
+        if (!calendarError) calendarError = String(fallbackError.message || '').trim();
+      }
     }
     let meetLink = eventMeetLink(event);
     if (!meetLink) {
       try {
-        meetLink = await createGoogleMeetLink({ title, start: startDate, end: endDate });
+        meetLink = await createGoogleMeetLink({
+          title,
+          start: startDate,
+          end: endDate,
+          attendees,
+          attendeeNames,
+          description,
+          calendarId: owner.calendarId,
+        });
       } catch (error) {
         if (!calendarError) calendarError = String(error.message || '').trim();
       }
     }
     const scheduled = formatDdMmYyyyHm(startDate);
     const meetNote = meetLink ? ` Google Meet: ${meetLink}` : '';
-    const comments = appendStageComment(
-      lead.Comments,
-      note || `Software demo scheduled for ${scheduled}.${meetNote}`,
-      'Fixed Demo'
-    );
+    const summary = `${note || `Software demo scheduled for ${scheduled}.`}${
+      meetLink && !(note || '').includes(meetLink) ? meetNote : ''
+    }`;
+    const comments = appendStageComment(lead.Comments, summary, 'Fixed Demo');
     let emailSent = false;
     let emailError = '';
     if (hasClientEmail) {
@@ -372,10 +400,11 @@ export const useCrmStore = create((set, get) => ({
       Status: 'Fixed Demo',
       'Scheduled Date': scheduled,
       Comments: comments,
+      ...(meetLink ? { 'Meet Link': meetLink } : {}),
     });
-    if (calendarError) {
+    if (!meetLink && calendarError) {
       throw new Error(
-        `Demo saved on the lead, but Google Calendar could not be updated for ${owner.name || owner.email || 'the executive'} (${owner.calendarId}). ${calendarError}`
+        `Demo saved on the lead, but Google Meet could not be created for ${owner.name || owner.email || 'the executive'} (${owner.calendarId}). ${calendarError}`
       );
     }
     return {
@@ -384,6 +413,7 @@ export const useCrmStore = create((set, get) => ({
       emailSent,
       emailError,
       calendarName: owner.name || owner.email,
+      calendarError: meetLink ? '' : calendarError,
     };
   },
 
